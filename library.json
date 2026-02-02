@@ -1,0 +1,27 @@
+{
+	"$schema": "https://raw.githubusercontent.com/platformio/platformio-core/develop/platformio/assets/schema/library.json",
+	"name": "ExpressESP",
+	"version": "1.0.0",
+	"description": "An Express-based web server built on top of esp32_http_server",
+	"keywords": "ESP32, Express, Web Server, HTTP",
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/username/hello-world.git"
+	},
+	"authors": [
+		{
+			"name": "barty32",
+			"email": "me@barty.cz",
+			"url": "https://barty.cz",
+			"maintainer": true
+		}
+	],
+	"license": "MIT",
+	"homepage": "https://www.helloworld.org/",
+	"dependencies": {
+		"bblanchon/ArduinoJson": "^7.4.2"
+	},
+	"frameworks": ["arduino"],
+	"platforms": ["https://github.com/pioarduino/platform-espressif32/releases/download/stable/platform-espressif32.zip", "espressif32"],
+	"headers": "ExpressESP.h"
+}

@@ -1,0 +1,29 @@
+#pragma once
+
+#include "common.h"
+
+#include "Router.h"
+
+namespace express {
+
+class RouterLayer : public Layer {
+
+	Router router;
+
+  public:
+	RouterLayer(const String &path, Router router) :
+	  Layer(path) {}
+
+	void handleRequest(Request &req, Response &res, NextFunction next) override {
+		router.handle(req, res, next);
+	}
+
+	void handleError(const String &error, Request &req, Response &res, NextFunction next) override {
+	}
+
+	bool match(const String &pathname) override {
+		return true;
+	}
+};
+
+} // namespace express

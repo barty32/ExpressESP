@@ -1,0 +1,41 @@
+#pragma once
+
+#include <map>
+#include <set>
+#include <cctype>
+
+// template <typename T>
+// concept StringLike = requires(T t) {
+// 	{ t.begin() } -> std::is_convertible<typename From, typename To>;
+// };
+
+//https://stackoverflow.com/questions/1801892/how-can-i-make-the-mapfind-operation-case-insensitive
+template <typename T>
+struct ci_less {
+	// case-independent (ci) compare_less binary function
+	struct nocase_compare {
+		bool operator()(const unsigned char &c1, const unsigned char &c2) const {
+			return tolower(c1) < tolower(c2); 
+		}
+	};
+	bool operator()(const T &s1, const T &s2) const {
+		return std::lexicographical_compare(
+			s1.begin(), s1.end(), // source range
+			s2.begin(),
+			s2.end(),        // dest range
+			nocase_compare() // comparison
+		);
+	}
+};
+
+template <typename Key, typename Tp>
+using case_insensitive_map = std::map<Key, Tp, ci_less<Key>>;
+
+template <typename Key, typename Tp>
+using case_insensitive_multimap = std::multimap<Key, Tp, ci_less<Key>>;
+
+template <typename Key>
+using case_insensitive_set = std::set<Key, ci_less<Key>>;
+
+template <typename Key>
+using case_insensitive_multiset = std::multiset<Key, ci_less<Key>>;
