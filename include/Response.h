@@ -310,11 +310,9 @@ class Response {
 		String contentType;
 		// This key really shouldn't be there multiple times, but let's handle it just in case
 		auto it = _headers.equal_range("Content-Type");
-		if(it.first != it.second) {// it != _headers.end() && std::holds_alternative<String>(it->second)
-			// contentType = std::get<String>(it->second);
-			// _headers.erase(it);
+		if(it.first != it.second) {
 			//return the last occurence
-			contentType = it.second->second;
+			contentType = (--it.second)->second; //equal_range second iterator points to the element after the last matching one
 			//remove it from headers because it is set by httpd_resp_set_type
 			_headers.erase(it.first, it.second);
 		}
