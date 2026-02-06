@@ -173,6 +173,7 @@ static inline RequestHandler json() {
 			return next();
 		}
 		#ifdef EXPRESS_USE_ARDUINOJSON
+			log_d("Executing json middleware");
 			size_t len = req.payloadLength() + 1;
 			char* buf = new char[len];
 			if(!buf) {
@@ -226,7 +227,9 @@ class Server {
 		conf.uri_match_fn = httpd_uri_match_wildcard;
 
 		// Start the httpd server
+		log_d("Starting server on port %d (httpd_start)", port);
 		if(httpd_start(&_server, &conf) != ESP_OK) {
+			log_e("httpd_start failed");
 			return false;
 		}
 
@@ -236,6 +239,7 @@ class Server {
 			.handler = this->_idf_handle_all,
 			.user_ctx = this
 		};
+		log_d("Registering * URI handler (httpd_register_uri_handler)");
 		if(httpd_register_uri_handler(_server, &handler) != ESP_OK) {
 			log_e("httpd_register_uri_handler failed");
 			this->close();
@@ -247,6 +251,7 @@ class Server {
 
 	void close() {
 		if(_server != NULL) {
+			log_d("Stopping server (httpd_stop)");
 			httpd_stop(_server);
 			_server = NULL;
 		}
@@ -285,16 +290,22 @@ class Server {
 	// }
 
 	static esp_err_t _idf_handle_all(httpd_req_t* req) {
+		log_d("Handling idf request for path %s", req->uri);
 		if(req == nullptr || req->user_ctx == nullptr) {
+			log_e("Invalid request or user_ctx is null");
 			return ESP_FAIL;
 		}
 		Server* server = static_cast<Server*>(req->user_ctx);
 		if(!server->_handler) {
+			log_w("No server handler defined");
 			return ESP_FAIL;
 		}
-		Request request(req);
-		Response response(request);
-		NextFunction next([&req](const String &error) {
+
+		auto request = std::make_unique<Request>(req);
+		auto response = std::make_unique<Response>(*request);
+
+		NextFunction next([req](const String &error) {
+			log_d("Executing fallback next handler");
 			if(!error.isEmpty()) {
 				httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, error.c_str());
 			}
@@ -302,8 +313,9 @@ class Server {
 				httpd_resp_send_404(req);
 			}
 		});
-		log_i("Server::_idf_handle_all calling server handler");
-		server->_handler(request, response, next);
+		log_d("Calling server handler");
+		server->_handler(*request, *response, next);
+		log_d("Handler finished");
 		return ESP_OK;
 	}
 
@@ -367,8 +379,9 @@ class HTTPSServer {
 class HTTP {
 
   public:
-	
+
 	static Server &createServer(int options, RequestHandler requestListener) {
+		log_d("Creating Server instance");
 		Server* s = new Server(requestListener);
 		return *s;
 	}

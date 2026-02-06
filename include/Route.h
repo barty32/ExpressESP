@@ -62,83 +62,82 @@ class Route {
 		return *this;
 	}
 
-	// template <typename... HandlerT>
-	// ReturnSelf<HandlerT...> get(HandlerT... handlers) {
-	// 	this->all([](Request &req, Response &res, NextFunction next) {
-	// 		//blabla
-	// 		next(); }, [](Request &req, Response &res, NextFunction next) {
-	// 		//blabla
-	// 	});
-	// 	return *this;
-	// }
+	//TODO:
+	//put
+	//delete
+	//patch
+	//options
+	//head
 
-	// template <typename... HandlerT>
-	// ReturnSelf<HandlerT...> post(HandlerT... handlers);
+	bool match(const String &pathname) {
+		//TODO: implement path matching
+		return pathname == path;
+	}
 
-	// template <typename... T>
-	// ReturnSelf<T...> put(T... handlers);
-
-	// template <typename... T>
-	// ReturnSelf<T...> Delete(T... handlers);
-
-	// template <typename... T>
-	// ReturnSelf<T...> patch(T... handlers);
-
-	// template <typename... T>
-	// ReturnSelf<T...> options(T... handlers);
-
-	// template <typename... T>
-	// ReturnSelf<T...> head(T... handlers);
-
-	void dispatch(Request &req, Response &res, NextFunction done) {
+		log_d("Route dispatch called");
 
 		auto it = stack.begin();
 		auto &stack = this->stack;
 		httpd_method_t method = req.method;
 
+		if(stack.size() == 0) {
+			log_d("No layers in route");
+			return done();
+		}
+
 		if(method == HTTP_HEAD && !this->_handlesMethod(HTTP_HEAD)) {
 			method = HTTP_GET;
 		}
 
-		NextFunction next = [&req, &res, &done, &it, &stack, &next, method](const String &err) {
-			// signal to exit route
-			if(err == "route") {
-				return done();
-			}
+		String layerError;
 
-			// signal to exit router
-			if(err == "router") {
-				return done(err);
-			}
+		bool match = false;
+		bool shouldContinue = true;
 
-			// no more matching layers
-			if(it == stack.end()) {
-				return done(err);
-			}
+		while(shouldContinue && it != stack.end()) {
+			auto &layer = *it++;
+			match = layer.getMethod() == method;
 
-			bool match = false;
-
-			while(!match && it != stack.end()) {
-				auto &layer = *it;
-				match = layer.getMethod() == method;
-				++it;
-			}
-
-			// No match
 			if(!match) {
-				return done(err);
+				continue;
 			}
 
-			auto &layer = *it;
-			if(!err.isEmpty()) {
-				layer.handleError(err, req, res, next);
+			NextFunction next = [&done, &shouldContinue, &match, &layerError](const String &err) {
+				log_d("Route next() called");
+				layerError = err;
+
+				// signal to exit route
+				if(err == "route") {
+					return done();
+				}
+
+				// signal to exit router
+				if(err == "router") {
+					return done(err);
+				}
+
+				shouldContinue = true;
+			};
+
+			shouldContinue = false;
+
+			if(!layerError.isEmpty()) {
+				log_d("Handling error in route layer");
+				layer.handleError(layerError, req, res, next);
 			}
 			else {
+				log_d("Handling request in route layer");
 				layer.handleRequest(req, res, next);
 			}
-		};
-		//bootstrap
-		next();
+		}
+
+		// No match
+		if(!match) {
+			log_d("No matching layer found in route");
+			return done(layerError);
+		}
+
+		log_d("Route dispatch finished");
 	}
 
 	bool _handlesMethod(httpd_method_t method) const {

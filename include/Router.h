@@ -140,66 +140,57 @@ class Router {
 
 	void handle(Request &req, Response &res, NextFunction callback) {
 		log_i("Router handler called");
+
 		auto it = stack.begin();
 		auto &stack = this->stack;
 		httpd_method_t method = req.method;
-		NextFunction done = callback;
+		auto &done = callback;
 
 		//TODO: handle params
 		//TODO: handle OPTIONS
 
-		NextFunction next = [&req, &res, &done, &it, &stack, &next, method](const String &err) {
-			log_i("Router next() called - starting processing");
-			String layerError = err;
-			if(err == "route") {
-				layerError = "";
+		String layerError;
+
+		bool match = false;
+		bool shouldContinue = true;
+		String path = req.path();
+		if(path.isEmpty()) {
+			return done(layerError);
+		}
+
+		log_v("Router layers processing started (%d layers)", stack.size());
+
+		while(shouldContinue && !match && it != stack.end()) {
+			auto &layer = *it++;
+			try {
+				log_v("Matching layer #%d for path: %s", std::distance(stack.begin(), it) - 1, path.c_str());
+				match = layer->match(path);
+			}
+			catch(...) {
+				// layerError
+				continue;
 			}
 
-			// signal to exit router
-			if(err == "router") {
-				return done();
+			if(!match) {
+				log_v("Layer did not match, continuing");
+				continue;
 			}
 
-			// no more matching layers
-			if(it == stack.end()) {
-				return done(layerError);
-			}
+			if(layer->isRoute()) {
 
-			String path = ""; //getPathname(req);
-			// if(path.isEmpty()) {
-			// 	return done(layerError);
-			// }
-
-			bool match = false;
-
-			while(!match && it != stack.end()) {
-				auto &layer = *it;
-				try{
-					match = layer->match(path);
-				}
-				catch(...) {
-					// layerError
-				}
-				++it;
-
-				if(!match) {
-					continue;
-				}
-
-				if(!layer->isRoute()) {
-					// process non-route handlers normally
-					continue;
-				}
-
-				auto &route = static_cast<RouteLayer&>(*layer).getRoute();
-
-				if (layerError) {
+				if(!layerError.isEmpty()) {
 					// routes do not match with a pending error
 					match = false;
 					continue;
 				}
 
-				bool hasMethod = route._handlesMethod(method);
+				// build up automatic options response
+				//for(auto &layer : stack) {
+				// ...
+
+				// auto &route = static_cast<RouteLayer &>(*layer).getRoute();
+
+				// bool hasMethod = route._handlesMethod(method);
 
 				// build up automatic options response
 				// if(!hasMethod && method == HTTP_OPTIONS && methods) {
@@ -207,36 +198,53 @@ class Router {
 				// }
 
 				// don't even bother matching route
-				if(!hasMethod && method != HTTP_HEAD) {
-					match = false;
+				// if(!hasMethod && method != HTTP_HEAD) {
+				// 	match = false;
+				// }
+			}
+
+			NextFunction next = [&done, &shouldContinue, &match, &layerError](const String &err) {
+				log_i("Router next() called");
+				layerError = (err == "route" ? "" : err);
+				// signal to exit router
+				if(err == "router") {
+					return done();
 				}
-			}
 
-			// No match
-			if(!match) {
-				return done(layerError);
-			}
+				log_d("Continuing to next layer in router");
+				shouldContinue = true;
+				match = false;
+			};
 
-			auto &layer = *it;
-			if(!err.isEmpty()) {
-				next(layerError.isEmpty() ? err : layerError);
-			}
-			else if(layer->isRoute()) {
+			shouldContinue = false;
+
+			//TODO: process params
+
+			if(layer->isRoute()) {
+				log_d("Dispatching to route layer");
 				layer->handleRequest(req, res, next);
 			}
 			else {
 				//TODO: trim prefix
-				if(layerError) {
+				if(!layerError.isEmpty()) {
+					log_d("Handling error in middleware layer");
 					layer->handleError(layerError, req, res, next);
 				}
 				else {
+					log_d("Handling request in middleware layer");
 					layer->handleRequest(req, res, next);
 				}
 			}
-		};
-		//bootstrap
-		log_i("Router::handle calling next()");
-		next();
+			log_d("Layer #%d processing finished, shouldContinue=%d, match=%d", std::distance(stack.begin(), it) - 1, shouldContinue, match);
+		}
+
+		// No match
+		if(!match) {
+			log_d("No matching layer found in router");
+			return done(layerError);
+		}
+
+		log_d("Router handler finished");
 	}
 	
 };

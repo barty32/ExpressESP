@@ -129,7 +129,16 @@ class Request {
 
 	String path() const {
 		//TODO
-		return String(req->uri);
+		String str = String(req->uri);
+		int q = str.indexOf('?');
+		int h = str.indexOf('#');
+		if(h >= 0 && (q < 0 || h < q)) {
+			return str.substring(0, h);
+		}
+		if(q >= 0) {
+			return str.substring(0, q);
+		}
+		return str;
 	}
 
 	// const bool fresh;

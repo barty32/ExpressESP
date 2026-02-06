@@ -24,7 +24,7 @@ class RouteLayer : public Layer {
 	}
 
 	bool match(const String &pathname) override {
-		return true;
+		return route.match(pathname);
 	}
 
 	bool isRoute() const override {
