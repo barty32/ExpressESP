@@ -10,14 +10,14 @@ class MiddlewareLayer : public Layer {
 
   public:
 	MiddlewareLayer(const String &path, RequestHandler h) :
-	  Layer(""),
+	  Layer(path),
 	  handler(h) {}
 
-	void handleRequest(Request &req, Response &res, NextFunction next) override {
+	void handleRequest(Request &req, Response &res, const NextFunction &next) override {
 		handler(req, res, next);
 	}
 
-	void handleError(const String &error, Request &req, Response &res, NextFunction next) override {
+	void handleError(const String &error, Request &req, Response &res, const NextFunction &next) override {
 		handler(req, res, next);
 	}
 };

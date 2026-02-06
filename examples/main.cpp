@@ -11,17 +11,17 @@ auto app = express();
 
 void setup() {
 
-	app.use([](Request &req, Response &res, NextFunction next) {
+	app.use([](Request &req, Response &res, const NextFunction &next) {
 		//middleware example
 		Serial.println("Middleware executed");
 		next();
 	});
 
-	app.get("/", [](Request &req, Response &res, NextFunction next) {
+	app.get("/", [](Request &req, Response &res, const NextFunction &next) {
 		res.send("Hello World from ExpressESP!");
 	});
 
-	app.post("/data", [](Request &req, Response &res, NextFunction next) {
+	app.post("/data", [](Request &req, Response &res, const NextFunction &next) {
 		res.sendStatus(200);
 	});
 

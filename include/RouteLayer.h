@@ -15,11 +15,11 @@ class RouteLayer : public Layer {
 	  Layer(path),
 	  route(route) {}
 
-	void handleRequest(Request &req, Response &res, NextFunction next) override {
+	void handleRequest(Request &req, Response &res, const NextFunction &next) override {
 		route.dispatch(req, res, next);
 	}
 
-	void handleError(const String &error, Request &req, Response &res, NextFunction next) override {
+	void handleError(const String &error, Request &req, Response &res, const NextFunction &next) override {
 		next(error);
 	}
 

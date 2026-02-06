@@ -74,7 +74,7 @@ class Application {
 	Application &use(const String &path, Application &app) {
 		app.mountpath = path;
 		app.parent = this;
-		router.use(path, [&app](Request &req, Response &res, NextFunction next) {
+		router.use(path, [&app](Request &req, Response &res, const NextFunction &next) {
 			app.handle(req, res, next);
 		});
 		// app.emit("mount", this);
@@ -148,15 +148,14 @@ class Application {
 
 	}
 
-	void handle(Request &req, Response &res, NextFunction callback) {
-		log_i("Application handler called");
+	void handle(Request &req, Response &res, const NextFunction &callback) {
+		log_d("Application handler called");
 
 		// if(this.get("x-powered-by")) {
 		// 	res.header("X-Powered-By", "ExpressESP");
 		// }
 		req.app = this;
 		res.app = this;
-		log_i("Calling router handler (from app)");
 		router.handle(req, res, callback);
 	}
 };
@@ -168,7 +167,7 @@ static inline Application express() {
 
 
 static inline RequestHandler json() {
-	return [](Request &req, Response &res, NextFunction next) {
+	return [](Request &req, Response &res, const NextFunction &next) {
 		if(req.get("Content-Type").indexOf("application/json") < 0) {
 			return next();
 		}
@@ -387,8 +386,8 @@ class HTTP {
 	}
 
 	static Server &createServer(int options, Application &app) {
-		return HTTP::createServer(options, [&app](Request &req, Response &res, NextFunction next) {
-			log_i("Calling app handler from server");
+		return HTTP::createServer(options, [&app](Request &req, Response &res, const NextFunction &next) {
+			log_d("Calling app handler from server");
 			app.handle(req, res, next);
 		});
 	}

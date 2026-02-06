@@ -15,11 +15,11 @@ class HandlerLayer : public Layer {
 	  method(method),
 	  handler(h) {}
 
-	void handleRequest(Request &req, Response &res, NextFunction next) override {
+	void handleRequest(Request &req, Response &res, const NextFunction &next) override {
 		handler(req, res, next);
 	}
 
-	void handleError(const String &error, Request &req, Response &res, NextFunction next) override {
+	void handleError(const String &error, Request &req, Response &res, const NextFunction &next) override {
 		handler(req, res, next);
 	}
 

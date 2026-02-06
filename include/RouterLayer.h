@@ -14,11 +14,11 @@ class RouterLayer : public Layer {
 	RouterLayer(const String &path, Router router) :
 	  Layer(path) {}
 
-	void handleRequest(Request &req, Response &res, NextFunction next) override {
+	void handleRequest(Request &req, Response &res, const NextFunction &next) override {
 		router.handle(req, res, next);
 	}
 
-	void handleError(const String &error, Request &req, Response &res, NextFunction next) override {
+	void handleError(const String &error, Request &req, Response &res, const NextFunction &next) override {
 	}
 
 	bool match(const String &pathname) override {

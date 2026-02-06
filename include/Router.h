@@ -138,7 +138,7 @@ class Router {
 		return this->use("/", std::forward<H>(handlers)...);
 	}
 
-	void handle(Request &req, Response &res, NextFunction callback) {
+	void handle(Request &req, Response &res, const NextFunction &callback) {
 		log_i("Router handler called");
 
 		auto it = stack.begin();

@@ -29,27 +29,41 @@ class Application;
 // using NextFunction = std::function<void(const String &error)>;
 class NextFunction {
   private:
-	std::function<void(const String &)> handler;
+
+	using HandlerType = std::function<void(const String &)>;
+	
+	HandlerType handler;
 
   public:
-	NextFunction(std::function<void(const String &)> h) :
-	  handler(std::move(h)) {}
+	NextFunction(HandlerType h) :
+	  handler(h) {
+		// log_d("NextFunction copy constructor called");
+	} //std::move(h)
+
+	// NextFunction(std::function<void(const String &)> &h) :
+	//   handler(h) {}
 
 	// Templated constructor to allow passing lambdas directly (avoids lambda -> std::function -> NextFunction double user-defined conversion issue)
 	template <typename F>
 	requires requires(F f, const String &s) { f(s); }
-	NextFunction(F &&f) : handler([fn = std::forward<F>(f)](const String &err) { fn(err); }) {}
+	NextFunction(F &&f) : handler([fn = std::forward<F>(f)](const String &err) { fn(err); }) {
+		// log_d("NextFunction templated constructor called");
+	}
 
 	// Default constructor creates a no-op handler
-	NextFunction() : handler([](const String &){}) {}
+	NextFunction() : handler([](const String &){}) {
+		// log_d("NextFunction default constructor called");
+	}
 
 	// Call with no arguments = success
 	void operator()() const {
+		// log_d("NextFunction called with no arguments");
 		handler("");
 	}
 
 	// Call with error message
 	void operator()(const String &error) const {
+		// log_d("NextFunction called with error: %s", error.c_str());
 		handler(error);
 	}
 };
@@ -82,12 +96,11 @@ concept ResponseC = std::derived_from<res_t, Response>;
 // template <typename fn_t = RequestHandler, typename req_t, typename res_t>
 // concept RequestHandlerC = RequestC<req_t> && ResponseC<res_t> && (HandlerWithNextC<fn_t, req_t, res_t> || HandlerWithoutNextC<fn_t, req_t, res_t>);
 
-using RequestHandler = std::function<void(Request &req, Response &res, NextFunction next)>;
+using RequestHandler = std::function<void(Request &req, Response &res, const NextFunction &next)>;
 // typedef RequestHandlerT auto RequestHandler;
 
 template <RequestC req_t = Request, ResponseC res_t = Response>
-using RequestParamHandler = std::function<void(req_t &req, res_t &res, NextFunction next, const String &value, const String &name)>;
-
+using RequestParamHandler = std::function<void(req_t &req, res_t &res, const NextFunction &next, const String &value, const String &name)>;
 // ============================================================================================================================
 //  Here is some magic template trickery to accept handlers with omitted NextFunction and allow derived Request/Response types
 //  I have no idea what is going on there :D
@@ -106,7 +119,7 @@ struct is_handler<std::function<void(Req &, Res &)>> : std::bool_constant<std::i
 
 // 3-arg handler specialization
 template <typename Req, typename Res>
-struct is_handler<std::function<void(Req &, Res &, NextFunction)>> : std::bool_constant<std::is_base_of_v<Request, Req> && std::is_base_of_v<Response, Res>> {};
+struct is_handler<std::function<void(Req &, Res &, const NextFunction &)>> : std::bool_constant<std::is_base_of_v<Request, Req> && std::is_base_of_v<Response, Res>> {};
 
 // Lambda/function traits to extract parameter list (only define for operator() pointers)
 template <typename F>
@@ -137,7 +150,7 @@ concept LambdaHandler = (!is_handler<std::decay_t<H>>::value) && requires { &H::
 	if constexpr(!std::is_base_of_v<Request, std::remove_reference_t<std::tuple_element_t<0, typename traits::args_tuple>>>) return false;
 	if constexpr(!std::is_base_of_v<Response, std::remove_reference_t<std::tuple_element_t<1, typename traits::args_tuple>>>) return false;
 	if constexpr(traits::arity == 3) {
-		if constexpr(!std::is_same_v<std::remove_reference_t<std::tuple_element_t<2, typename traits::args_tuple>>, NextFunction>) return false;
+		if constexpr(!std::is_same_v<std::remove_reference_t<std::tuple_element_t<2, typename traits::args_tuple>>, const NextFunction>) return false;
 	}
 	return true;
 }();
@@ -148,7 +161,7 @@ concept HandlerLike = is_handler<std::decay_t<T>>::value || LambdaHandler<T>;
 // Adapt 2-arg handler to unified RequestHandler signature (adds implicit next())
 template <typename Req, typename Res>
 static inline auto adaptHandler(const std::function<void(Req &, Res &)> &h) {
-	return [h](Request &baseReq, Response &baseRes, NextFunction next) {
+	return [h](Request &baseReq, Response &baseRes, const NextFunction &next) {
 		h(static_cast<Req &>(baseReq), static_cast<Res &>(baseRes));
 		next();
 	};
@@ -156,8 +169,8 @@ static inline auto adaptHandler(const std::function<void(Req &, Res &)> &h) {
 
 // Adapt 3-arg handler directly
 template <typename Req, typename Res>
-static inline auto adaptHandler(const std::function<void(Req &, Res &, NextFunction)> &h) {
-	return [h](Request &baseReq, Response &baseRes, NextFunction next) {
+static inline auto adaptHandler(const std::function<void(Req &, Res &, const NextFunction &)> &h) {
+	return [h](Request &baseReq, Response &baseRes, const NextFunction &next) {
 		h(static_cast<Req &>(baseReq), static_cast<Res &>(baseRes), next);
 	};
 }
@@ -178,12 +191,12 @@ static inline auto wrapHandler(H handler) {
 	using Res = std::remove_reference_t<std::tuple_element_t<1, typename traits::args_tuple>>;
 	constexpr bool has_next = (traits::arity == 3);
 	if constexpr(has_next) {
-		return [handler](Request &baseReq, Response &baseRes, NextFunction next) {
+		return [handler](Request &baseReq, Response &baseRes, const NextFunction &next) {
 			handler(static_cast<Req &>(baseReq), static_cast<Res &>(baseRes), next);
 		};
 	}
 	else {
-		return [handler](Request &baseReq, Response &baseRes, NextFunction next) {
+		return [handler](Request &baseReq, Response &baseRes, const NextFunction &next) {
 			handler(static_cast<Req &>(baseReq), static_cast<Res &>(baseRes));
 			next();
 		};

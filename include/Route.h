@@ -74,6 +74,7 @@ class Route {
 		return pathname == path;
 	}
 
+	void dispatch(Request &req, Response &res, const NextFunction &done) {
 		log_d("Route dispatch called");
 
 		auto it = stack.begin();
