@@ -117,8 +117,10 @@ class Response {
 			return this->json(json);
 		}
 
-		Response &json(const JsonDocument& json) {
-			this->type("application/json");
+		Response &json(const JsonDocument &json) {
+			if(!this->hasHeader("Content-Type")) {
+				this->type("application/json");
+			}
 			String body;
 			serializeJson(json, body);
 			return this->send(body);
@@ -259,8 +261,7 @@ class Response {
 		//validate field
 		//validate value
 		// _headers[field] = value;
-		auto range = _headers.equal_range(field);
-		_headers.erase(range.first, range.second);
+		_headers.erase(field);
 		_headers.insert({field, value});
 		return *this;
 	}
