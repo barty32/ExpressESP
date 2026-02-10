@@ -39,13 +39,70 @@ class Response {
 		this->type("text/plain");
 		return this->send(body);
 	}
-	
-	Response& send(const String &body) {
-		this->_send(body.c_str(), body.length());
-		return *this;
+
+	Response &send(const String &body) {
+		if(!this->hasHeader("Content-Type")) {
+			this->type("text/html");
+			//TODO: handle charset
+		}
+		return this->send(body.c_str(), body.length());
 	}
 
-	Response& send(const void* buf, size_t len) {
+	Response &send(const void* buf, size_t len) {
+
+		if(!this->hasHeader("Content-Type")) {
+			this->type("application/octet-stream");
+		}
+
+		String contentType;
+		// This key really shouldn't be there multiple times, but let's handle it just in case
+		auto it = _headers.equal_range("Content-Type");
+		if(it.first != it.second) {
+			//return the last occurence
+			contentType = (--it.second)->second; //equal_range second iterator points to the element after the last matching one
+			//remove it from headers because it is set by httpd_resp_set_type
+			_headers.erase(it.first, it.second);
+		}
+
+		// for(auto it : _headers) {
+		// 	const String &field = it.first;
+		// 	const auto &value = it.second;
+		// 	if(std::holds_alternative<String>(value)) {
+		// 		httpd_resp_set_hdr(req.req, field.c_str(), std::get<String>(value).c_str());
+		// 	}
+		// 	else if(std::holds_alternative<std::list<String>>(value)) {
+		// 		const std::list<String> &values = std::get<std::list<String>>(value);
+		// 		for(const String &v : values) {
+		// 			httpd_resp_set_hdr(req.req, field.c_str(), v.c_str());
+		// 		}
+		// 	}
+		// }
+
+		//TODO: handle if in _headers is Content-Length
+		this->set("Content-Length", String(len));
+
+		//TODO: ETag, freshness
+
+		// strip irrelevant headers
+		if(_statusCode == 204 || _statusCode == 304) {
+			this->removeHeader("Content-Type");
+			this->removeHeader("Content-Length");
+			this->removeHeader("Transfer-Encoding");
+			len = 0;
+		}
+
+		// alter headers for 205
+		if(_statusCode == 205) {
+			this->set("Content-Length", "0");
+			this->removeHeader("Transfer-Encoding");
+			len = 0;
+		}
+
+		// skip body for HEAD
+		if(req.method == HTTP_HEAD) {
+			len = 0;
+		}
+		
 		this->_send(buf, len);
 		return *this;
 	}
@@ -300,51 +357,64 @@ class Response {
 
 	void _send(const void* buf, size_t len) {
 
-		String statusCodeStr = String(_statusCode);
-		const char* statusMsg = getStatusMessage(_statusCode);
-		if(statusMsg) {
-			statusCodeStr += " ";
-			statusCodeStr += statusMsg;
-		}
+		try {
+			String httpHeader = "HTTP/1.1 " + String(_statusCode);
+			const char* statusMsg = getStatusMessage(_statusCode);
+			const char* CRLFseparator = "\r\n";
+			if(statusMsg) {
+				httpHeader += " ";
+				httpHeader += statusMsg;
+			}
+			httpHeader += CRLFseparator;
 
-		String contentType;
-		// This key really shouldn't be there multiple times, but let's handle it just in case
-		auto it = _headers.equal_range("Content-Type");
-		if(it.first != it.second) {
-			//return the last occurence
-			contentType = (--it.second)->second; //equal_range second iterator points to the element after the last matching one
-			//remove it from headers because it is set by httpd_resp_set_type
-			_headers.erase(it.first, it.second);
+			this->_idf_send(httpHeader.c_str(), httpHeader.length());
+
+			for(auto it : _headers) {
+				const String &field = it.first;
+				const String &value = it.second;
+				String headerLine = field + ": " + value + CRLFseparator;
+				this->_idf_send(headerLine.c_str(), headerLine.length());
+			}
+
+			this->_idf_send(CRLFseparator, strlen(CRLFseparator));
+
+			_headersSent = true;
+
+			if(buf && len > 0) {
+				this->_idf_send(buf, len);
+			}
+		}
+		catch(std::exception &e) {
+			log_e("_send failed: %s", e.what());
 		}
 
 		// for(auto it : _headers) {
 		// 	const String &field = it.first;
-		// 	const auto &value = it.second;
-		// 	if(std::holds_alternative<String>(value)) {
-		// 		httpd_resp_set_hdr(req.req, field.c_str(), std::get<String>(value).c_str());
-		// 	}
-		// 	else if(std::holds_alternative<std::list<String>>(value)) {
-		// 		const std::list<String> &values = std::get<std::list<String>>(value);
-		// 		for(const String &v : values) {
-		// 			httpd_resp_set_hdr(req.req, field.c_str(), v.c_str());
-		// 		}
-		// 	}
+		// 	const String &value = it.second;
+		// 	httpd_resp_set_hdr(req.req, field.c_str(), value.c_str());
 		// }
-		for(auto it : _headers) {
-			const String &field = it.first;
-			const String &value = it.second;
-			httpd_resp_set_hdr(req.req, field.c_str(), value.c_str());
+
+		// httpd_resp_set_status(req.req, statusCodeStr.c_str());
+		// // httpd_resp_set_type(req.req, contentType.c_str());
+
+		// httpd_resp_send(req.req, (const char*)buf, len);
+	}
+
+	void _idf_send(const void* buf, size_t len) {
+		if(int status = httpd_send(req.req, (const char*)buf, len) < 0) {
+			switch(status) {
+				case HTTPD_SOCK_ERR_INVALID:
+					throw std::runtime_error("Failed to send response: HTTPD_SOCK_ERR_INVALID");
+				case HTTPD_SOCK_ERR_TIMEOUT:
+					throw std::runtime_error("Failed to send response: HTTPD_SOCK_ERR_TIMEOUT");
+				case HTTPD_SOCK_ERR_FAIL:
+					throw std::runtime_error("Failed to send response: HTTPD_SOCK_ERR_FAIL");
+				default:
+					throw std::runtime_error("Failed to send response");
+			}
 		}
-
-		//TODO: handle if in _headers is Content-Length
-
-		httpd_resp_set_status(req.req, statusCodeStr.c_str());
-		httpd_resp_set_type(req.req, contentType.c_str());
-
-		httpd_resp_send(req.req, (const char*)buf, len);
 	}
 };
 
 
 } // namespace express
-
