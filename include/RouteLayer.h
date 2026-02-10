@@ -11,11 +11,12 @@ class RouteLayer : public Layer {
 	Route route;
 	
   public:
-	RouteLayer(const String &path, Route route) :
-	  Layer(path),
-	  route(route) {}
+	RouteLayer(const String &path, Route &&route, bool caseSensitive = false, bool strict = false) :
+	  Layer(path, caseSensitive, strict, true),
+	  route(std::move(route)) {}
 
 	void handleRequest(Request &req, Response &res, const NextFunction &next) override {
+		log_d("Dispatching route layer at '%s'", path.c_str());
 		route.dispatch(req, res, next);
 	}
 
@@ -23,9 +24,10 @@ class RouteLayer : public Layer {
 		next(error);
 	}
 
-	bool match(const String &pathname) override {
-		return route.match(pathname);
-	}
+	// bool match(const String &pathname) override {
+	// 	// return route.match(pathname);
+	// 	return Layer::match(pathname);
+	// }
 
 	bool isRoute() const override {
 		return true;

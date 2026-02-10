@@ -11,8 +11,9 @@ class RouterLayer : public Layer {
 	Router router;
 
   public:
-	RouterLayer(const String &path, Router router) :
-	  Layer(path) {}
+	RouterLayer(const String &path, Router &&router, bool caseSensitive = false) :
+	  Layer(path, caseSensitive, false, false),
+	  router(std::move(router)) {}
 
 	void handleRequest(Request &req, Response &res, const NextFunction &next) override {
 		router.handle(req, res, next);

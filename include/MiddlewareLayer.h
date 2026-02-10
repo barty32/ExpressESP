@@ -9,11 +9,12 @@ class MiddlewareLayer : public Layer {
 	RequestHandler handler;
 
   public:
-	MiddlewareLayer(const String &path, RequestHandler h) :
-	  Layer(path),
+	MiddlewareLayer(const String &path, RequestHandler h, bool caseSensitive = false) :
+	  Layer(path, caseSensitive, false, false),
 	  handler(h) {}
 
 	void handleRequest(Request &req, Response &res, const NextFunction &next) override {
+		log_d("Handling middleware layer at '%s'", path.c_str());
 		handler(req, res, next);
 	}
 

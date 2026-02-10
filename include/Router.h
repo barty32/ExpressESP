@@ -98,7 +98,7 @@ class Router {
 
 	Route &route(const String &path) {
 		log_d("Creating route for path: %s", path.c_str());
-		auto layer = std::make_unique<RouteLayer>(path, Route(path));
+		auto layer = std::make_unique<RouteLayer>(path, Route());
 		if(!layer) {
 			throw std::bad_alloc();
 		}
@@ -139,12 +139,24 @@ class Router {
 	}
 
 	void handle(Request &req, Response &res, const NextFunction &callback) {
-		log_i("Router handler called");
+		log_v("Router handler called");
+
+		auto protohost = _getProtohost(req.url);
+		String removed;
+		bool slashAdded = false;
 
 		auto it = stack.begin();
 		auto &stack = this->stack;
+
+		auto parentUrl = req.baseUrl;
+
 		httpd_method_t method = req.method;
-		auto &done = callback;
+		auto done = [&req, originalBaseUrl = req.baseUrl, &callback](const String &err = "") {
+			// restore
+			req.baseUrl = std::move(originalBaseUrl);
+			//req.params
+			callback(err);
+		};
 
 		//TODO: handle params
 		//TODO: handle OPTIONS
@@ -153,26 +165,43 @@ class Router {
 
 		bool match = false;
 		bool shouldContinue = true;
-		String path = req.path();
-		if(path.isEmpty()) {
-			return done(layerError);
-		}
 
 		log_v("Router layers processing started (%d layers)", stack.size());
 
 		while(shouldContinue && !match && it != stack.end()) {
 			auto &layer = *it++;
-			try {
-				log_v("Matching layer #%d for path: %s", std::distance(stack.begin(), it) - 1, path.c_str());
-				match = layer->match(path);
-			}
-			catch(...) {
-				// layerError
-				continue;
+
+			String path = req.path();
+			if(path.isEmpty()) {
+				log_v("Request path is empty, exiting router");
+				return done(layerError);
 			}
 
+			// remove added slash
+			if (slashAdded) {
+				req.url = req.url.substring(1);
+				slashAdded = false;
+			}
+
+			// restore altered req.url
+			if (!removed.isEmpty()) {
+				req.baseUrl = parentUrl;
+				req.url = protohost + removed + req.url.substring(protohost.length());
+				removed = "";
+			}
+
+			// try {
+				// log_v("Matching layer #%d for path: %s", std::distance(stack.begin(), it) - 1, path.c_str());
+				log_d("Matching layer at path '%s' for path '%s', end: %s", layer->getPath().c_str(), path.c_str(), layer->end ? "true" : "false");
+				match = layer->match(path);
+				log_v("Layer matched: %s", match ? "true" : "false");
+			// }
+			// catch(...) {
+			// 	// layerError
+			// 	continue;
+			// }
+
 			if(!match) {
-				log_v("Layer did not match, continuing");
 				continue;
 			}
 
@@ -221,11 +250,44 @@ class Router {
 			//TODO: process params
 
 			if(layer->isRoute()) {
-				log_d("Dispatching to route layer");
 				layer->handleRequest(req, res, next);
 			}
 			else {
-				//TODO: trim prefix
+				auto &layerPath = layer->getPath();
+				if(!layerPath.isEmpty() && layerPath != "/") {
+					// Validate path is a prefix match
+					if(layerPath != path.substring(0, layerPath.length())) {
+						log_d("Layer path is not a prefix match, continuing");
+						next(layerError);
+						continue;
+					}
+					// Validate path breaks on a path separator
+					auto c = path[layerPath.length()];
+					if(c && c != '/') {
+						log_d("Layer path does not break on a path separator, continuing");
+						next(layerError);
+						continue;
+					}
+
+					// Trim off the part of the url that matches the route
+					// middleware (.use stuff) needs to have the path stripped
+					// log_d("trim prefix (%s) from url %s", layerPath, req.url);
+					removed = layerPath;
+					req.url = protohost + req.url.substring(protohost.length() + removed.length());
+
+					// Ensure leading slash
+					if (!protohost && req.url[0] != '/') {
+						req.url = '/' + req.url;
+						slashAdded = true;
+					}
+
+					// Setup base URL (no trailing slash)
+					req.baseUrl = parentUrl + (removed[removed.length() - 1] == '/'
+						? removed.substring(0, removed.length() - 1)
+						: removed);
+				}
+
+
 				if(!layerError.isEmpty()) {
 					log_d("Handling error in middleware layer");
 					layer->handleError(layerError, req, res, next);
@@ -246,7 +308,29 @@ class Router {
 
 		log_d("Router handler finished");
 	}
-	
+
+	/**
+	 * Get get protocol + host for a URL.
+	 *
+	 * @param {string} url
+	 * @private
+	 */
+	static String _getProtohost(const String &url) {
+		if(url.isEmpty() || url[0] == '/') {
+			return "";
+		}
+
+		auto searchIndex = url.indexOf('?');
+		auto pathLength = searchIndex != -1
+			? searchIndex
+			: url.length();
+		
+		auto fqdnIndex = url.substring(0, pathLength).indexOf("://");
+
+		return fqdnIndex != -1
+			? url.substring(0, url.indexOf('/', 3 + fqdnIndex))
+			: "";
+	}
 };
 
 } // namespace express

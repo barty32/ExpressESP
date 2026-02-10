@@ -127,20 +127,6 @@ class Request {
 		return result;
 	}
 
-	String path() const {
-		//TODO
-		String str = String(req->uri);
-		int q = str.indexOf('?');
-		int h = str.indexOf('#');
-		if(h >= 0 && (q < 0 || h < q)) {
-			return str.substring(0, h);
-		}
-		if(q >= 0) {
-			return str.substring(0, q);
-		}
-		return str;
-	}
-
 	// const bool fresh;
 	// const bool stale;
 
@@ -179,14 +165,35 @@ class Request {
 	
 	// route;
 	// signedCookies;
-	// originalUrl;
 
-	String url() const {
-		return req->uri;
-	}
+	// String originalUrl() const {
+	// 	return String(req->uri);
+	// }
 
-	String baseUrl() const {
-		return ""; //TODO
+	String url = String(req->uri);
+	String originalUrl = url;
+	String baseUrl;
+
+	// String url() const {
+	// 	return req->uri;
+	// }
+
+	// String baseUrl() const {
+	// 	return ""; //TODO
+	// }
+
+	String path() const {
+		//TODO
+		auto &str = originalUrl;
+		int q = str.indexOf('?');
+		int h = str.indexOf('#');
+		if(h >= 0 && (q < 0 || h < q)) {
+			return str.substring(0, h);
+		}
+		if(q >= 0) {
+			return str.substring(0, q);
+		}
+		return str;
 	}
 
 	// app;

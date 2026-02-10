@@ -26,6 +26,10 @@ class HandlerLayer : public Layer {
 	httpd_method_t getMethod() const {
 		return method;
 	}
+
+	bool matchMethod(httpd_method_t method) const {
+		return this->method == static_cast<httpd_method_t>(HTTP_ANY) || this->method == method;
+	}
 };
 
 } // namespace express

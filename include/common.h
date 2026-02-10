@@ -214,19 +214,57 @@ static inline auto getHandlers(H &&... handlers) {
 
 class Layer {
 
-  protected:
-	String path;
+  public: // temp while debugging
+//   protected:
+	const String path;
+	const bool caseSensitive;
+	const bool strict;
+	const bool end;
 
   public:
-	Layer(const String &path) :
-	  path(path) {}
+	Layer(const String &path, bool caseSensitive = false, bool strict = false, bool end = true) :
+	  path(path),
+	  caseSensitive(caseSensitive),
+	  strict(strict),
+	  end(end) {}
 
 	virtual ~Layer() {}
 
-	virtual void handleRequest(Request &req, Response &res, NextFunction next) = 0;
-	virtual void handleError(const String &error, Request &req, Response &res, NextFunction next) = 0;
-	virtual bool match(const String &pathname) { return pathname == path; }
+	const String &getPath() const {
+		return path;
+	}
+
+	virtual void handleRequest(Request &req, Response &res, const NextFunction &next) = 0;
+	virtual void handleError(const String &error, Request &req, Response &res, const NextFunction &next) = 0;
 	virtual bool isRoute() const { return false; }
+
+	virtual bool match(const String &pathname) {
+		//TODO: matching with regex, handle params
+
+		// fast path non-ending match for / (any path matches)
+		if(!end && path == "/") {
+			return true;
+		}
+
+		String path1 = path;
+		String path2 = pathname;
+		if(!caseSensitive) {
+			path1.toLowerCase();
+			path2.toLowerCase();
+		}
+		if(!strict) {
+			if(path1.endsWith("/")) {
+				path1.remove(path1.length() - 1);
+			}
+			if(path2.endsWith("/")) {
+				path2.remove(path2.length() - 1);
+			}
+		}
+		if(end) {
+			return path1 == path2;
+		}
+		return path2.startsWith(path1);
+	}
 };
 
 // const std::map<int, const char*> statusMessages = {

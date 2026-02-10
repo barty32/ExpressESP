@@ -8,39 +8,37 @@
 
 namespace express {
 
+static inline const char* methodToString(httpd_method_t method) {
+	switch(method) {
+		case HTTP_GET: return "GET";
+		case HTTP_POST: return "POST";
+		case HTTP_PUT: return "PUT";
+		case HTTP_DELETE: return "DELETE";
+		case HTTP_PATCH: return "PATCH";
+		case HTTP_OPTIONS: return "OPTIONS";
+		case HTTP_HEAD: return "HEAD";
+		case HTTP_ANY: return "ANY";
+		default: return "UNKNOWN";
+	}
+}
+
 class Route {
 
-	String path;
+	// String path;
 	// Store concrete handler layers by value (no polymorphism required here)
 	std::vector<HandlerLayer> stack;
+	bool _all = false;
 
   public:
-	Route(const String &path) :
-	  path(path) {}
-
-	// template <typename... H>
-	// using ReturnSelf = std::enable_if_t<(std::is_convertible_v<H, RequestHandler> && ...), Route &>;
-
-	// // std::enable_if_t<(std::is_convertible_v<T, RequestHandler> && ...), Route &> all(T... handlers) {
-	// template <typename... HandlerT>
-	// ReturnSelf<HandlerT...> all(HandlerT... handlers) {
-	// 	// handlers
-	// 	// static_assert((std::is_convertible_v<T, RequestHandler> && ...), "aaa");
-	// 	std::array<RequestHandler, sizeof...(handlers)> handlerArray = {handlers...};
-	// 	for(auto &handler : handlerArray) {
-	// 		Layer layer;
-	// 		// layer.handle = handler;
-	// 		stack.push_back(layer);
-	// 	}
-	// 	return *this;
-	// }
+	Route() {}
 
 	template <HandlerLike... H>
 	Route &all(H &&... handlers) {
 		auto handlerArray = getHandlers(std::forward<H>(handlers)...);
 		for(auto &handler : handlerArray) {
-			stack.emplace_back(HTTP_ANY, handler);
+			stack.emplace_back(static_cast<httpd_method_t>(HTTP_ANY), handler);
 		}
+		_all = true;
 		return *this;
 	}
 
@@ -69,13 +67,14 @@ class Route {
 	//options
 	//head
 
-	bool match(const String &pathname) {
-		//TODO: implement path matching
-		return pathname == path;
-	}
+	//implemented in Layer
+	// bool match(const String &pathname) {
+	// 	//TODO: implement path matching
+	// 	return pathname == path;
+	// }
 
 	void dispatch(Request &req, Response &res, const NextFunction &done) {
-		log_d("Route dispatch called");
+		log_v("Route dispatch called");
 
 		auto it = stack.begin();
 		auto &stack = this->stack;
@@ -97,13 +96,12 @@ class Route {
 
 		while(shouldContinue && it != stack.end()) {
 			auto &layer = *it++;
-			match = layer.getMethod() == method;
-
+			match = layer.matchMethod(method);
 			if(!match) {
 				continue;
 			}
 
-			NextFunction next = [&done, &shouldContinue, &match, &layerError](const String &err) {
+			NextFunction next = [&done, &shouldContinue, &layerError](const String &err) {
 				log_d("Route next() called");
 				layerError = err;
 
@@ -127,7 +125,7 @@ class Route {
 				layer.handleError(layerError, req, res, next);
 			}
 			else {
-				log_d("Handling request in route layer");
+				log_d("Handling %s request in route layer", methodToString(method));
 				layer.handleRequest(req, res, next);
 			}
 		}
@@ -142,6 +140,9 @@ class Route {
 	}
 
 	bool _handlesMethod(httpd_method_t method) const {
+		if(_all) {
+			return true;
+		}
 		for(const auto &layer : stack) {
 			if(layer.getMethod() == method) {
 				return true;
