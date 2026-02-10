@@ -20,79 +20,41 @@ class Router {
 
   public:
 
-	// template <typename... H>
-	// using ReturnSelf = std::enable_if_t<(std::is_convertible_v<H, RequestHandler> && ...), Router &>;
+	// Sorry for this macro, but it is more manageable to define it like this ¯\_(ツ)_/¯
+	#define HTTP_HANDLER(method)                                    \
+		template <HandlerLike... H>                                 \
+		Router &method(const String &path, H &&... handlers) {      \
+			this->route(path).method(std::forward<H>(handlers)...); \
+			return *this;                                           \
+		}                                                           \
+		template <HandlerLike... H>                                 \
+		Router &method(H &&... handlers) {                          \
+			return this->method("/", std::forward<H>(handlers)...); \
+		}
 
-	// Accept path + variadic handlers (each either 2-arg or 3-arg; Req/Res may be derived)
-	template <HandlerLike... H>
-	Router &all(const String &path, H &&... handlers) {
-		// auto handlerArray = getHandlers(std::forward<H>(handlers)...);
-		// for(auto &handler : handlerArray) {
-		// 	// RouteLayer layer(path, Route().all(handler));
-		// 	// stack.emplace_back(layer);
-		// }
-		this->route(path).all(std::forward<H>(handlers)...);
-		return *this;
-	}
+	HTTP_HANDLER(all);
+	HTTP_HANDLER(delete_);
+	HTTP_HANDLER(get);
+	HTTP_HANDLER(head);
+	HTTP_HANDLER(post);
+	HTTP_HANDLER(put);
+	HTTP_HANDLER(connect);
+	HTTP_HANDLER(options);
+	HTTP_HANDLER(trace);
+	HTTP_HANDLER(patch);
 
-	// Path-less version defaults to "/"
-	template <HandlerLike... H>
-	Router &all(H &&... handlers) {
-		return this->all("/", std::forward<H>(handlers)...);
-	}
-
-	// void test() {
-
-
-	// 	this->all([](Request &req, Response &res, NextFunction next) {
-	// 		// example 3-arg handler
-	// 			next();
-	// 		},
-	// 			[](JsonRequest &req, Response &res) {
-	// 			// example 2-arg handler with derived request
-	// 		},
-	// 				[](Request &req, Response &res) {
-	// 			// example 2-arg handler
-	// 		});
-	// }
-
-	// template <typename... HandlerT>
-	// ReturnSelf<HandlerT...> get(const String &path, HandlerT... handlers) {
-	// 	std::array<RequestHandler, sizeof...(handlers)> handlerArray = {handlers...};
-	// 	for(auto &handler : handlerArray) {
-	// 		stack.push_back(handler);
-	// 	}
-	// 	return *this;
-	// }
+	#undef HTTP_HANDLER
 
 	template <HandlerLike... H>
-	Router &get(const String &path, H &&... handlers) {
-		this->route(path).get(std::forward<H>(handlers)...);
+	Router &on(httpd_method_t method, const String &path, H &&... handlers) {
+		this->route(path).on(method, std::forward<H>(handlers)...);
 		return *this;
 	}
 
 	template <HandlerLike... H>
-	Router &get(H &&... handlers) {
-		return this->get("/", std::forward<H>(handlers)...);
+	Router &on(httpd_method_t method, H &&... handlers) {
+		return this->on(method, "/", std::forward<H>(handlers)...);
 	}
-
-	template <HandlerLike... H>
-	Router &post(const String &path, H &&... handlers) {
-		this->route(path).post(std::forward<H>(handlers)...);
-		return *this;
-	}
-
-	template <HandlerLike... H>
-	Router &post(H &&... handlers) {
-		return this->post("/", std::forward<H>(handlers)...);
-	}
-
-	// Router &post(const String &path, RequestHandler handlers...);
-	// Router &put(const String &path, RequestHandler handlers...);
-	// Router &Delete(const String &path, RequestHandler handlers...);
-	// Router &patch(const String &path, RequestHandler handlers...);
-	// Router &options(const String &path, RequestHandler handlers...);
-	// Router &head(const String &path, RequestHandler handlers...);
 
 	// Router &param(const String &name, RequestParamHandler handler);
 
@@ -106,21 +68,6 @@ class Router {
 		stack.emplace_back(std::move(layer));
 		return route;
 	}
-
-	// template <typename... HandlerT>
-	// ReturnSelf<HandlerT...> use(HandlerT... handlers) {
-	// 	this->use("/", handlers...);
-	// 	return *this;
-	// }
-
-	// template <typename... HandlerT>
-	// ReturnSelf<HandlerT...> use(const String &path, HandlerT... handlers) {
-	// 	std::array<RequestHandler, sizeof...(handlers)> handlerArray = {handlers...};
-	// 	for(auto &handler : handlerArray) {
-	// 		stack.push_back(MiddlewareLayer(path, handler));
-	// 	}
-	// 	return *this;
-	// }
 
 	template <HandlerLike... H>
 	Router &use(const String &path, H &&... handlers) {

@@ -17,6 +17,8 @@ static inline const char* methodToString(httpd_method_t method) {
 		case HTTP_PATCH: return "PATCH";
 		case HTTP_OPTIONS: return "OPTIONS";
 		case HTTP_HEAD: return "HEAD";
+		case HTTP_CONNECT: return "CONNECT";
+		case HTTP_TRACE: return "TRACE";
 		case HTTP_ANY: return "ANY";
 		default: return "UNKNOWN";
 	}
@@ -32,40 +34,38 @@ class Route {
   public:
 	Route() {}
 
-	template <HandlerLike... H>
-	Route &all(H &&... handlers) {
-		auto handlerArray = getHandlers(std::forward<H>(handlers)...);
-		for(auto &handler : handlerArray) {
-			stack.emplace_back(static_cast<httpd_method_t>(HTTP_ANY), handler);
+	// Sorry for this macro, but it is more manageable to define it like this ¯\_(ツ)_/¯
+	#define HTTP_HANDLER(method, method_t)                                          \
+		template <HandlerLike... H>                                                 \
+		Route &method(H &&... handlers) {                                           \
+			auto handlerArray = getHandlers(std::forward<H>(handlers)...);          \
+			for(auto &handler : handlerArray) {                                     \
+				stack.emplace_back(static_cast<httpd_method_t>(method_t), handler); \
+			}                                                                       \
+			return *this;                                                           \
 		}
-		_all = true;
-		return *this;
-	}
+
+	HTTP_HANDLER(all, HTTP_ANY);
+	HTTP_HANDLER(delete_, HTTP_DELETE);
+	HTTP_HANDLER(get, HTTP_GET);
+	HTTP_HANDLER(head, HTTP_HEAD);
+	HTTP_HANDLER(post, HTTP_POST);
+	HTTP_HANDLER(put, HTTP_PUT);
+	HTTP_HANDLER(connect, HTTP_CONNECT);
+	HTTP_HANDLER(options, HTTP_OPTIONS);
+	HTTP_HANDLER(trace, HTTP_TRACE);
+	HTTP_HANDLER(patch, HTTP_PATCH);
+
+	#undef HTTP_HANDLER
 
 	template <HandlerLike... H>
-	Route &get(H &&... handlers) {
+	Route &on(httpd_method_t method, H &&... handlers) {
 		auto handlerArray = getHandlers(std::forward<H>(handlers)...);
 		for(auto &handler : handlerArray) {
-			stack.emplace_back(HTTP_GET, handler);
+			stack.emplace_back(method, handler);
 		}
 		return *this;
 	}
-
-	template <HandlerLike... H>
-	Route &post(H &&... handlers) {
-		auto handlerArray = getHandlers(std::forward<H>(handlers)...);
-		for(auto &handler : handlerArray) {
-			stack.emplace_back(HTTP_POST, handler);
-		}
-		return *this;
-	}
-
-	//TODO:
-	//put
-	//delete
-	//patch
-	//options
-	//head
 
 	//implemented in Layer
 	// bool match(const String &pathname) {

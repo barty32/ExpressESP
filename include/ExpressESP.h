@@ -22,42 +22,40 @@ class Application {
 	void init() {
 	}
 
+	// Sorry for this macro, but it is more manageable to define it like this ¯\_(ツ)_/¯
+	#define HTTP_HANDLER(method)                                    \
+		template <HandlerLike... H>                                 \
+		Application &method(const String &path, H &&... handlers) { \
+			this->route(path).method(std::forward<H>(handlers)...); \
+			return *this;                                           \
+		}                                                           \
+		template <HandlerLike... H>                                 \
+		Application &method(H &&... handlers) {                     \
+			return this->method("/", std::forward<H>(handlers)...); \
+		}
+
+	HTTP_HANDLER(all);
+	HTTP_HANDLER(delete_);
+	HTTP_HANDLER(get);
+	HTTP_HANDLER(head);
+	HTTP_HANDLER(post);
+	HTTP_HANDLER(put);
+	HTTP_HANDLER(connect);
+	HTTP_HANDLER(options);
+	HTTP_HANDLER(trace);
+	HTTP_HANDLER(patch);
+
+	#undef HTTP_HANDLER
+
 	template <HandlerLike... H>
-	Application &all(const String &path, H &&... handlers) {
-		// auto handlerArray = getHandlers(std::forward<H>(handlers)...);
-		// for(auto &handler : handlerArray) {
-		// 	// RouteLayer layer(path, Route().all(handler));
-		// 	// stack.emplace_back(layer);
-		// }
-		this->route(path).all(std::forward<H>(handlers)...);
+	Application &on(httpd_method_t method, const String &path, H &&... handlers) {
+		this->route(path).on(method, std::forward<H>(handlers)...);
 		return *this;
 	}
 
 	template <HandlerLike... H>
-	Application &all(H &&... handlers) {
-		return this->all("/", std::forward<H>(handlers)...);
-	}
-
-	template <HandlerLike... H>
-	Application &get(const String &path, H &&... handlers) {
-		this->route(path).get(std::forward<H>(handlers)...);
-		return *this;
-	}
-
-	template <HandlerLike... H>
-	Application &get(H &&... handlers) {
-		return this->get("/", std::forward<H>(handlers)...);
-	}
-
-	template <HandlerLike... H>
-	Application &post(const String &path, H &&... handlers) {
-		this->route(path).post(std::forward<H>(handlers)...);
-		return *this;
-	}
-
-	template <HandlerLike... H>
-	Application &post(H &&... handlers) {
-		return this->post("/", std::forward<H>(handlers)...);
+	Application &on(httpd_method_t method, H &&... handlers) {
+		return this->on(method, "/", std::forward<H>(handlers)...);
 	}
 
 	template <HandlerLike... H>
