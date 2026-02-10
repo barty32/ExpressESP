@@ -119,7 +119,7 @@ struct is_handler<std::function<void(Req &, Res &)>> : std::bool_constant<std::i
 
 // 3-arg handler specialization
 template <typename Req, typename Res>
-struct is_handler<std::function<void(Req &, Res &, const NextFunction &)>> : std::bool_constant<std::is_base_of_v<Request, Req> && std::is_base_of_v<Response, Res>> {};
+struct is_handler<std::function<void(Req &, Res &, const NextFunction &)>> : std::bool_constant<true/*std::is_base_of_v<Request, Req> && std::is_base_of_v<Response, Res>*/> {};
 
 // Lambda/function traits to extract parameter list (only define for operator() pointers)
 template <typename F>
@@ -157,33 +157,43 @@ concept LambdaHandler = (!is_handler<std::decay_t<H>>::value) && requires { &H::
 
 template <typename T>
 concept HandlerLike = is_handler<std::decay_t<T>>::value || LambdaHandler<T>;
+//TODO: handle function pointers
 
 // Adapt 2-arg handler to unified RequestHandler signature (adds implicit next())
-template <typename Req, typename Res>
-static inline auto adaptHandler(const std::function<void(Req &, Res &)> &h) {
-	return [h](Request &baseReq, Response &baseRes, const NextFunction &next) {
-		h(static_cast<Req &>(baseReq), static_cast<Res &>(baseRes));
-		next();
-	};
-}
+// template <typename Req, typename Res>
+// static inline auto adaptHandler(const std::function<void(Req &, Res &)> &h) {
+// 	return [h](Request &baseReq, Response &baseRes, const NextFunction &next) {
+// 		h(static_cast<Req &>(baseReq), static_cast<Res &>(baseRes));
+// 	};
+// }
 
-// Adapt 3-arg handler directly
-template <typename Req, typename Res>
-static inline auto adaptHandler(const std::function<void(Req &, Res &, const NextFunction &)> &h) {
-	return [h](Request &baseReq, Response &baseRes, const NextFunction &next) {
-		h(static_cast<Req &>(baseReq), static_cast<Res &>(baseRes), next);
-	};
-}
+// // Adapt 3-arg handler directly
+// template <typename Req, typename Res>
+// static inline auto adaptHandler(const std::function<void(Req &, Res &, const NextFunction &)> &h) {
+// 	return [h](Request &baseReq, Response &baseRes, const NextFunction &next) {
+// 		h(static_cast<Req &>(baseReq), static_cast<Res &>(baseRes), next);
+// 	};
+// }
 
 // Generic wrapper: deduce and forward lambda or std::function
 // Overload for std::function handlers (already covered by is_handler and adaptHandler)
-template <typename H>
-requires(is_handler<std::decay_t<H>>::value)
-static inline auto wrapHandler(H &&handler) {
-	return adaptHandler(handler); // conversion to std::function already matches an adaptHandler overload
-}
+// template <typename H>
+// requires(is_handler<std::decay_t<H>>::value)
+// static inline auto wrapHandler(H &&handler) {
+// 	return adaptHandler(handler); // conversion to std::function already matches an adaptHandler overload
+// }
 
-// Overload for lambdas (LambdaHandler) - build wrapper manually extracting parameter types
+// // Overload for lambdas (LambdaHandler) - build wrapper manually extracting parameter types
+// template <LambdaHandler H>
+// static inline auto wrapHandler(H handler) {
+// 	using traits = function_traits<decltype(&H::operator())>;
+// 	using Req = std::remove_reference_t<std::tuple_element_t<0, typename traits::args_tuple>>;
+// 	using Res = std::remove_reference_t<std::tuple_element_t<1, typename traits::args_tuple>>;
+// 	return [handler](Request &baseReq, Response &baseRes, const NextFunction &next) {
+// 		handler(static_cast<Req &>(baseReq), static_cast<Res &>(baseRes));
+// 	};
+// }
+
 template <LambdaHandler H>
 static inline auto wrapHandler(H handler) {
 	using traits = function_traits<decltype(&H::operator())>;
@@ -198,7 +208,6 @@ static inline auto wrapHandler(H handler) {
 	else {
 		return [handler](Request &baseReq, Response &baseRes, const NextFunction &next) {
 			handler(static_cast<Req &>(baseReq), static_cast<Res &>(baseRes));
-			next();
 		};
 	}
 }
