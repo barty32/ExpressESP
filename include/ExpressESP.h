@@ -7,6 +7,8 @@
 #include "Router.h"
 #include "Server.h"
 
+#include "middleware/cors.h"
+
 namespace express {
 
 class Application {
