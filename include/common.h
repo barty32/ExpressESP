@@ -19,6 +19,9 @@
 
 namespace express {
 
+class Server;
+class SecureServer;
+
 class Request;
 class Response;
 class Router;
