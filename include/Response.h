@@ -108,7 +108,23 @@ class Response {
 	}
 
 	Response &send(Stream &stream, size_t len) {
-		//TBD
+		//TODO: do this properly
+		if(!this->hasHeader("Content-Type")) {
+			this->type("application/octet-stream");
+		}
+		// this->header("Content-Length", String(len));
+		this->header("Transfer-Encoding", "chunked");
+		this->end();
+		while(stream.available()) {
+			char buffer[1024];
+			size_t toRead = std::min((int)sizeof(buffer), stream.available());
+			size_t read = stream.readBytes(buffer, toRead);
+			String chunkHeader = String(read, HEX) + "\r\n";
+			this->_idf_send(chunkHeader.c_str(), chunkHeader.length());
+			this->_idf_send(buffer, read);
+			this->_idf_send("\r\n", 2);
+		}
+		this->_idf_send("0\r\n\r\n", 5);
 		return *this;
 	}
 
@@ -128,10 +144,33 @@ class Response {
 	#endif
 
 	void sendFile(FS& fs, const String& path) {
-		// File file = fs.open(path, "r");
+		File file = fs.open(path, "r");
+		this->sendFile(file, path);
 	}
 
 	void sendFile(File file, const String &path) {
+		if(!file) {
+			log_e("Failed to open file: %s", path.c_str());
+			return;
+		}
+		size_t size = file.size();
+		// this->set("Content-Length", String(size));
+		if(!this->hasHeader("Content-Type")) {
+			String type = "application/octet-stream";
+			String extension = path.substring(path.lastIndexOf('.') + 1);
+			if(extension == "html") {
+				type = "text/html";
+			}
+			else if(extension == "css") {
+				type = "text/css";
+			}
+			else if(extension == "js") {
+				type = "application/javascript";
+			}
+			this->type(type);
+		}
+		this->send(file, size);
+		file.close();
 	}
 
 	void download(FS &fs, const String &path) {
