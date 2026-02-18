@@ -233,20 +233,34 @@ class Request {
 	}
 };
 
+#ifdef EXPRESS_USE_ARDUINOJSON
+
 class JsonRequest : public Request {
   public:
-
 	// JsonDocument body;
 
-	// JsonRequest(httpd_req_t* r) :
-	//   Request(r) {
-
-
-	// }
-
-	JsonDocument& body() {
-		return std::any_cast<JsonDocument&>(Request::body);
+	JsonDocument body() {
+		// return std::any_cast<JsonDocument&>(Request::body);
+		JsonDocument doc;
+		if(this->get("Content-Type").indexOf("application/json") < 0) {
+			return doc;
+		}
+		log_d("Parsing json body");
+		size_t len = this->payloadLength() + 1;
+		char* buf = new char[len];
+		if(!buf) {
+			throw std::length_error("Failed to allocate buffer for JSON body");
+			// res.sendStatus(413);
+			// return doc;
+		}
+		this->readPayload(buf, len);
+		buf[len - 1] = '\0';
+		deserializeJson(doc, buf, len);
+		delete[] buf;
+		return doc;
 	}
 };
+
+#endif
 
 } // namespace express
