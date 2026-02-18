@@ -145,18 +145,19 @@ struct function_traits<R (C::*)(Args...)> {
 };
 
 template <typename H>
-concept LambdaHandler = (!is_handler<std::decay_t<H>>::value) && requires { &H::operator(); } && []() {
-	using ptr_t = decltype(&H::operator());
-	using traits = function_traits<ptr_t>;
-	if constexpr(!(traits::arity == 2 || traits::arity == 3)) return false;
-	if constexpr(!std::is_same_v<typename traits::return_type, void>) return false;
-	if constexpr(!std::is_base_of_v<Request, std::remove_reference_t<std::tuple_element_t<0, typename traits::args_tuple>>>) return false;
-	if constexpr(!std::is_base_of_v<Response, std::remove_reference_t<std::tuple_element_t<1, typename traits::args_tuple>>>) return false;
-	if constexpr(traits::arity == 3) {
-		if constexpr(!std::is_same_v<std::remove_reference_t<std::tuple_element_t<2, typename traits::args_tuple>>, const NextFunction>) return false;
-	}
-	return true;
-}();
+// concept LambdaHandler = (!is_handler<std::decay_t<H>>::value) && requires { &H::operator(); } && []() {
+// 	using ptr_t = decltype(&H::operator());
+// 	using traits = function_traits<ptr_t>;
+// 	if constexpr(!(traits::arity == 2 || traits::arity == 3)) return false;
+// 	if constexpr(!std::is_same_v<typename traits::return_type, void>) return false;
+// 	if constexpr(!std::is_base_of_v<Request, std::remove_reference_t<std::tuple_element_t<0, typename traits::args_tuple>>>) return false;
+// 	if constexpr(!std::is_base_of_v<Response, std::remove_reference_t<std::tuple_element_t<1, typename traits::args_tuple>>>) return false;
+// 	if constexpr(traits::arity == 3) {
+// 		if constexpr(!std::is_same_v<std::remove_reference_t<std::tuple_element_t<2, typename traits::args_tuple>>, const NextFunction>) return false;
+// 	}
+// 	return true;
+// }();
+concept LambdaHandler = requires { &H::operator(); };
 
 template <typename T>
 concept HandlerLike = is_handler<std::decay_t<T>>::value || LambdaHandler<T>;
