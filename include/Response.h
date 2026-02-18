@@ -103,7 +103,7 @@ class Response {
 			len = 0;
 		}
 		
-		this->_send(buf, len);
+		this->end(buf, len);
 		return *this;
 	}
 
@@ -354,9 +354,11 @@ class Response {
 		_headers.erase(name);
 	}
 
-  protected:
+	void end() {
+		this->end(nullptr, 0);
+	}
 
-	void _send(const void* buf, size_t len) {
+	void end(const void* buf, size_t len) {
 
 		try {
 			String httpHeader = "HTTP/1.1 " + String(_statusCode);
@@ -368,12 +370,17 @@ class Response {
 			}
 			httpHeader += CRLFseparator;
 
+			log_d("Sending response with status code %d", _statusCode);
 			this->_idf_send(httpHeader.c_str(), httpHeader.length());
 
+			log_d("Response headers:");
 			for(auto it : _headers) {
 				const String &field = it.first;
 				const String &value = it.second;
+				if(field.isEmpty())
+					continue;
 				String headerLine = field + ": " + value + CRLFseparator;
+				log_d("    %s", (field + ": " + value).c_str());
 				this->_idf_send(headerLine.c_str(), headerLine.length());
 			}
 
@@ -382,11 +389,12 @@ class Response {
 			_headersSent = true;
 
 			if(buf && len > 0) {
+				log_d("Sending response body of length %d", len);
 				this->_idf_send(buf, len);
 			}
 		}
 		catch(std::exception &e) {
-			log_e("_send failed: %s", e.what());
+			log_e("Sending response failed: %s", e.what());
 		}
 
 		// for(auto it : _headers) {
@@ -400,6 +408,8 @@ class Response {
 
 		// httpd_resp_send(req.req, (const char*)buf, len);
 	}
+
+  protected:
 
 	void _idf_send(const void* buf, size_t len) {
 		if(int status = httpd_send(req.req, (const char*)buf, len) < 0) {
