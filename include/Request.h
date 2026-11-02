@@ -6,9 +6,34 @@
 
 namespace express {
 
+class RequestBodyStream : public Stream {
+
+	Request &request;
+
+	int bytesRead = 0;
+
+  public:
+
+	RequestBodyStream(Request &req) :
+	  request(req) {}
+
+	int available() override;
+	int read() override;
+	int peek() override;
+
+	size_t readBytes(char *buffer, size_t length) override;
+
+	size_t write(uint8_t) override {
+		express_log_e("RequestBodyStream: write not supported!");
+		assert(false);
+		return 0;
+	}
+};
+
 class Request {
 
 	friend class Response;
+	friend class RequestBodyStream;
 
 	httpd_req_t* req;
 	Socket _socket;
@@ -17,8 +42,6 @@ class Request {
 
 	Application* app = nullptr;
 	const httpd_method_t method;
-
-	std::any body;
 
 	Request(httpd_req_t* r) :
 	  req(r),
@@ -40,6 +63,10 @@ class Request {
 		lc.toLowerCase();
 		//TODO: handle referer vs referrer
 		return this->_getHeader(lc.c_str());
+	}
+
+	RequestBodyStream body() {
+		return RequestBodyStream(*this);
 	}
 
 	std::vector<String> accepts() const {
