@@ -5,16 +5,45 @@
 #include "Request.h"
 #include "Response.h"
 
+#include <variant>
+
 namespace express {
 
 class Server {
+
+  public:
+	enum class Events {
+		Listening,
+		Close,
+		Connect,
+		Error,
+		// Connection,
+		Request,
+		// CheckContinue,
+		// CheckExpectation,
+		// ClientError,
+		// DropRequest,
+		// Upgrade,
+	};
 
   protected:
 
 	httpd_handle_t _server = nullptr;
 	RequestHandler _handler = nullptr;
 
+	using EventHandler = std::function<void()>;
+	using ConnectionEventHandler = std::function<void(Socket)>;
+	using RequestEventHandler = std::function<void(Request &, Response &)>;
+	using ErrorEventHandler = std::function<void(httpd_err_code_t)>;
+
+	using EventHandlers = std::variant<EventHandler, ConnectionEventHandler, RequestEventHandler, ErrorEventHandler>;
+
+	std::multimap<Events, EventHandlers> _eventHandlers;
+
+	std::map<int, EventHandler> _responseEventHandlers;
+
   public:
+	
 	Server(RequestHandler handler) :
 	  _handler(handler) {}
 
@@ -44,7 +73,16 @@ class Server {
 			this->close();
 			return false;
 		}
+
+		this->_idf_register_event_handler();
+
+		this->_triggerEvent(Events::Listening);
+
 		return true;
+	}
+
+	virtual void on(Events event, EventHandlers &&handler) {
+		_eventHandlers.emplace(event, handler);
 	}
 
 	virtual void close() {
@@ -72,6 +110,16 @@ class Server {
 		return true;
 	}
 
+	bool _idf_register_event_handler() {
+		esp_event_loop_create_default();
+		return esp_event_handler_register(
+			ESP_HTTP_SERVER_EVENT,
+			ESP_EVENT_ANY_ID,
+			this->_idf_handle_event,
+			this
+		) == ESP_OK;
+	}
+
 	static esp_err_t _idf_handle_all(httpd_req_t* req) {
 		express_log_d("Handling idf request for path %s", req->uri);
 		if(req == nullptr || req->user_ctx == nullptr) {
@@ -85,7 +133,9 @@ class Server {
 		}
 
 		auto request = std::make_unique<Request>(req);
-		auto response = std::make_unique<Response>(*request);
+		auto response = std::make_unique<Response>(*server, *request);
+
+		server->_triggerEvent(Events::Request, *request, *response);
 
 		NextFunction next([&response](const String &error) {
 			express_log_d("Executing fallback next handler");
@@ -99,7 +149,82 @@ class Server {
 			}
 		});
 		express_log_d("Calling server handler");
+		try {
+			server->_handler(*request, *response, next);
+		}
+		catch(const std::exception &e) {
+			express_log_e("Exception in server handler: %s", e.what());
+		}
+		catch(...) {
+			express_log_e("Unknown exception in server handler");
+		}
+		express_log_d("Handler finished");
 		return ESP_OK;
+	}
+
+	static void _idf_handle_event(void* arg, esp_event_base_t event_base, int32_t event_id, void* event_data) {
+		Server* server = static_cast<Server*>(arg);
+		if(event_base != ESP_HTTP_SERVER_EVENT || !server) {
+			return;
+		}
+		switch(event_id) {
+			case HTTP_SERVER_EVENT_ERROR:
+				server->_triggerEvent(Events::Error, *(httpd_err_code_t*)event_data);
+				break;
+
+			case HTTP_SERVER_EVENT_STOP:
+				server->_triggerEvent(Events::Close);
+				break;
+
+			case HTTP_SERVER_EVENT_ON_CONNECTED: {
+				int socketFd = *(int*)event_data;
+				express_log_d("Client connected, socket fd: %d", socketFd);
+				Socket socket(server->_server, socketFd);
+				server->_triggerEvent(Events::Connect, socket);
+				break;
+			}
+
+			case HTTP_SERVER_EVENT_DISCONNECTED: {
+				int socketFd = *(int*)event_data;
+				express_log_d("Client disconnected, socket fd: %d", socketFd);
+				auto handlers = server->_responseEventHandlers.equal_range(socketFd);
+				for(auto it = handlers.first; it != handlers.second; ++it) {
+					it->second();
+				}
+				server->_responseEventHandlers.erase(socketFd);
+				break;
+			}
+		}
+	}
+
+	void _triggerEvent(Events event, auto ...args) {
+		auto handlers = this->_eventHandlers.equal_range(event);
+		for(auto it = handlers.first; it != handlers.second; ++it) {
+			std::visit([&](auto &&handler) {
+				using HandlerType = std::decay_t<decltype(handler)>;
+
+				// Safely check if the currently active variant can be invoked with these arguments
+				if constexpr(std::is_invocable_v<HandlerType, decltype(args)...>) {
+					handler(std::forward<decltype(args)>(args)...);
+				}
+				else {
+					// static_assert(false, "Incompatible event handler signature.");
+					express_log_e("Bad variant access: Incompatible event handler signature.");
+				}
+			}, it->second);
+			// try {
+			// 	std::get<std::function<void(decltype(args)...)>>(it->second)(args...);
+			// }
+			// catch(const std::bad_variant_access &e) {
+			// 	express_log_e("Bad variant access for event handler: %s", e.what());
+			// }
+		}
+	}
+
+  public:
+
+	void _addResponseEventHandler(int socketFd, const EventHandler &handler) {
+		this->_responseEventHandlers.emplace(socketFd, handler);
 	}
 };
 
@@ -209,10 +334,11 @@ class SecureServer : public Server {
 
   public:
 	SecureServer(RequestHandler handler) :
-	  Server(handler) {}
+		Server(handler){}
+
 
 	bool listen(uint16_t port = 443) override {
-
+		
 		// Generate default configuration
 		httpd_ssl_config_t conf = HTTPD_SSL_CONFIG_DEFAULT();
 
@@ -240,14 +366,56 @@ class SecureServer : public Server {
 			this->close();
 			return false;
 		}
+
+		this->_idf_register_event_handler();
+
+		this->_triggerEvent(Events::Listening);
+		
 		return true;
 	}
 
 	void close() override {
 		if(_server != NULL) {
-			log_d("Stopping server (httpd_ssl_stop)");
+			express_log_d("Stopping server (httpd_ssl_stop)");
 			httpd_ssl_stop(_server);
 			_server = NULL;
+		}
+	}
+
+  protected:
+
+	bool _idf_register_event_handler() {
+		esp_event_loop_create_default();
+		return esp_event_handler_register(
+			ESP_HTTPS_SERVER_EVENT,
+			ESP_EVENT_ANY_ID,
+			this->_idf_handle_event,
+			this
+		) == ESP_OK;
+	}
+
+	static void _idf_handle_event(void* arg, esp_event_base_t event_base, int32_t event_id, void* event_data) {
+		Server* server = static_cast<Server*>(arg);
+		if(event_base != ESP_HTTPS_SERVER_EVENT || !server) {
+			return;
+		}
+		switch(event_id) {
+			case HTTPS_SERVER_EVENT_ERROR:
+				// Relay HTTPS events to HTTP handler
+				Server::_idf_handle_event(arg, ESP_HTTP_SERVER_EVENT, HTTP_SERVER_EVENT_ERROR, event_data);
+				break;
+
+			case HTTPS_SERVER_EVENT_STOP:
+				Server::_idf_handle_event(arg, ESP_HTTP_SERVER_EVENT, HTTP_SERVER_EVENT_STOP, event_data);
+				break;
+
+			case HTTPS_SERVER_EVENT_ON_CONNECTED:
+				Server::_idf_handle_event(arg, ESP_HTTP_SERVER_EVENT, HTTP_SERVER_EVENT_ON_CONNECTED, event_data);
+				break;
+
+			case HTTPS_SERVER_EVENT_DISCONNECTED:
+				Server::_idf_handle_event(arg, ESP_HTTP_SERVER_EVENT, HTTP_SERVER_EVENT_DISCONNECTED, event_data);
+				break;
 		}
 	}
 };
