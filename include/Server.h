@@ -57,7 +57,7 @@ class Server {
 		httpd_config_t conf = HTTPD_DEFAULT_CONFIG();
 
 		conf.server_port = port;
-		conf.stack_size = 65535;
+		conf.lru_purge_enable = true;
 		conf.uri_match_fn = httpd_uri_match_wildcard;
 
 		// Start the httpd server
@@ -345,6 +345,7 @@ class SecureServer : public Server {
 		conf.port_secure = port;
 		conf.httpd.stack_size = 20480;
 		conf.httpd.max_open_sockets = 8;
+		conf.httpd.lru_purge_enable = true;
 		conf.httpd.uri_match_fn = httpd_uri_match_wildcard;
 
 		// Setup certificates
