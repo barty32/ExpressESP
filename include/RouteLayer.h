@@ -16,7 +16,7 @@ class RouteLayer : public Layer {
 	  route(std::move(route)) {}
 
 	void handleRequest(Request &req, Response &res, const NextFunction &next) override {
-		log_d("Dispatching route layer at '%s'", path.c_str());
+		express_log_d("Dispatching route layer at '%s'", path.c_str());
 		route.dispatch(req, res, next);
 	}
 

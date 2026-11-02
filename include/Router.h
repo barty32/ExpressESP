@@ -59,7 +59,7 @@ class Router {
 	// Router &param(const String &name, RequestParamHandler handler);
 
 	Route &route(const String &path) {
-		log_d("Creating route for path: %s", path.c_str());
+		express_log_d("Creating route for path: %s", path.c_str());
 		auto layer = std::make_unique<RouteLayer>(path, Route());
 		if(!layer) {
 			throw std::bad_alloc();
@@ -86,7 +86,7 @@ class Router {
 	}
 
 	void handle(Request &req, Response &res, const NextFunction &callback) {
-		log_v("Router handler called");
+		express_log_v("Router handler called");
 
 		auto protohost = _getProtohost(req.url);
 		String removed;
@@ -113,14 +113,14 @@ class Router {
 		bool match = false;
 		bool shouldContinue = true;
 
-		log_v("Router layers processing started (%d layers)", stack.size());
+		express_log_v("Router layers processing started (%d layers)", stack.size());
 
 		while(shouldContinue && !match && it != stack.end()) {
 			auto &layer = *it++;
 
 			String path = req.path();
 			if(path.isEmpty()) {
-				log_v("Request path is empty, exiting router");
+				express_log_v("Request path is empty, exiting router");
 				return done(layerError);
 			}
 
@@ -138,10 +138,10 @@ class Router {
 			}
 
 			// try {
-				// log_v("Matching layer #%d for path: %s", std::distance(stack.begin(), it) - 1, path.c_str());
-				log_d("Matching layer at path '%s' for path '%s', end: %s", layer->getPath().c_str(), path.c_str(), layer->end ? "true" : "false");
+				// express_log_v("Matching layer #%d for path: %s", std::distance(stack.begin(), it) - 1, path.c_str());
+				express_log_d("Matching layer at path '%s' for path '%s', end: %s", layer->getPath().c_str(), path.c_str(), layer->end ? "true" : "false");
 				match = layer->match(path);
-				log_v("Layer matched: %s", match ? "true" : "false");
+				express_log_v("Layer matched: %s", match ? "true" : "false");
 			// }
 			// catch(...) {
 			// 	// layerError
@@ -180,14 +180,14 @@ class Router {
 			}
 
 			NextFunction next = [&done, &shouldContinue, &match, &layerError](const String &err) {
-				log_i("Router next() called");
+				express_log_v("Router next() called");
 				layerError = (err == "route" ? "" : err);
 				// signal to exit router
 				if(err == "router") {
 					return done();
 				}
 
-				log_d("Continuing to next layer in router");
+				express_log_d("Continuing to next layer in router");
 				shouldContinue = true;
 				match = false;
 			};
@@ -204,21 +204,21 @@ class Router {
 				if(!layerPath.isEmpty() && layerPath != "/") {
 					// Validate path is a prefix match
 					if(layerPath != path.substring(0, layerPath.length())) {
-						log_d("Layer path is not a prefix match, continuing");
+						express_log_d("Layer path is not a prefix match, continuing");
 						next(layerError);
 						continue;
 					}
 					// Validate path breaks on a path separator
 					auto c = path[layerPath.length()];
 					if(c && c != '/') {
-						log_d("Layer path does not break on a path separator, continuing");
+						express_log_d("Layer path does not break on a path separator, continuing");
 						next(layerError);
 						continue;
 					}
 
 					// Trim off the part of the url that matches the route
 					// middleware (.use stuff) needs to have the path stripped
-					// log_d("trim prefix (%s) from url %s", layerPath, req.url);
+					// express_log_d("trim prefix (%s) from url %s", layerPath, req.url);
 					removed = layerPath;
 					req.url = protohost + req.url.substring(protohost.length() + removed.length());
 
@@ -236,24 +236,24 @@ class Router {
 
 
 				if(!layerError.isEmpty()) {
-					log_d("Handling error in middleware layer");
+					express_log_d("Handling error in middleware layer");
 					layer->handleError(layerError, req, res, next);
 				}
 				else {
-					log_d("Handling request in middleware layer");
+					express_log_d("Handling request in middleware layer");
 					layer->handleRequest(req, res, next);
 				}
 			}
-			log_d("Layer #%d processing finished, shouldContinue=%d, match=%d", std::distance(stack.begin(), it) - 1, shouldContinue, match);
+			express_log_d("Layer #%d processing finished, shouldContinue=%d, match=%d", std::distance(stack.begin(), it) - 1, shouldContinue, match);
 		}
 
 		// No match
 		if(!match) {
-			log_d("No matching layer found in router");
+			express_log_d("No matching layer found in router");
 			return done(layerError);
 		}
 
-		log_d("Router handler finished");
+		express_log_d("Router handler finished");
 	}
 
 	/**

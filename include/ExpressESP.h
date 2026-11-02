@@ -150,7 +150,7 @@ class Application {
 	}
 
 	void handle(Request &req, Response &res, const NextFunction &callback) {
-		log_d("Application handler called");
+		express_log_d("Application handler called");
 
 		// if(this.get("x-powered-by")) {
 		// 	res.header("X-Powered-By", "ExpressESP");
@@ -173,7 +173,7 @@ static inline RequestHandler json() {
 			return next();
 		}
 		#ifdef EXPRESS_USE_ARDUINOJSON
-			log_d("Executing json middleware");
+// 			express_log_d("Executing json middleware");
 			size_t len = req.payloadLength() + 1;
 			char* buf = new char[len];
 			if(!buf) {
@@ -205,14 +205,14 @@ static inline RequestHandler json() {
 
 struct HTTP {
 	static Server &createServer(int options, RequestHandler requestListener) {
-		log_d("Creating Server instance");
+		express_log_d("Creating Server instance");
 		Server* s = new Server(requestListener);
 		return *s;
 	}
 
 	static Server &createServer(int options, Application &app) {
 		return HTTP::createServer(options, [&app](Request &req, Response &res, const NextFunction &next) {
-			log_d("Calling app handler from server");
+			express_log_d("Calling app handler from server");
 			app.handle(req, res, next);
 		});
 	}
@@ -233,14 +233,14 @@ struct HTTP {
 
 struct HTTPS {
 	static SecureServer &createServer(int options, RequestHandler requestListener) {
-		log_d("Creating Server instance");
+		express_log_d("Creating Server instance");
 		SecureServer* s = new SecureServer(requestListener);
 		return *s;
 	}
 
 	static SecureServer &createServer(int options, Application &app) {
 		return HTTPS::createServer(options, [&app](Request &req, Response &res, const NextFunction &next) {
-			log_d("Calling app handler from server");
+			express_log_d("Calling app handler from server");
 			app.handle(req, res, next);
 		});
 	}

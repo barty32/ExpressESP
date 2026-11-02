@@ -74,14 +74,14 @@ class Route {
 	// }
 
 	void dispatch(Request &req, Response &res, const NextFunction &done) {
-		log_v("Route dispatch called");
+		express_log_v("Route dispatch called");
 
 		auto it = stack.begin();
 		auto &stack = this->stack;
 		httpd_method_t method = req.method;
 
 		if(stack.size() == 0) {
-			log_d("No layers in route");
+			express_log_d("No layers in route");
 			return done();
 		}
 
@@ -102,7 +102,7 @@ class Route {
 			}
 
 			NextFunction next = [&done, &shouldContinue, &layerError](const String &err) {
-				log_d("Route next() called");
+				express_log_d("Route next() called");
 				layerError = err;
 
 				// signal to exit route
@@ -121,22 +121,22 @@ class Route {
 			shouldContinue = false;
 
 			if(!layerError.isEmpty()) {
-				log_d("Handling error in route layer");
+				express_log_d("Handling error in route layer");
 				layer.handleError(layerError, req, res, next);
 			}
 			else {
-				log_d("Handling %s request in route layer", methodToString(method));
+				express_log_d("Handling %s request in route layer", methodToString(method));
 				layer.handleRequest(req, res, next);
 			}
 		}
 
 		// No match
 		if(!match) {
-			log_d("No matching layer found in route");
+			express_log_d("No matching layer found in route");
 			return done(layerError);
 		}
 
-		log_d("Route dispatch finished");
+		express_log_d("Route dispatch finished");
 	}
 
 	bool _handlesMethod(httpd_method_t method) const {

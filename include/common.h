@@ -17,6 +17,21 @@
 #include <type_traits>
 #include <tuple>
 
+static const char* TAG = "express";
+// #define express_log_v(format, ...) ESP_LOGV(TAG, ##__VA_ARGS__)
+// #define express_log_d(format, ...) ESP_LOGD(TAG, ##__VA_ARGS__)
+// #define express_log_i(format, ...) ESP_LOGI(TAG, ##__VA_ARGS__)
+// #define express_log_w(format, ...) ESP_LOGW(TAG, ##__VA_ARGS__)
+// #define express_log_e(format, ...) ESP_LOGE(TAG, ##__VA_ARGS__)
+
+#define log_none(format, ...) do {} while (0)
+
+#define express_log_v log_none
+#define express_log_d log_none
+#define express_log_i log_i
+#define express_log_w log_w
+#define express_log_e log_e
+
 namespace express {
 
 class Server;
@@ -40,7 +55,7 @@ class NextFunction {
   public:
 	NextFunction(HandlerType h) :
 	  handler(h) {
-		// log_d("NextFunction copy constructor called");
+		// express_log_d("NextFunction copy constructor called");
 	} //std::move(h)
 
 	// NextFunction(std::function<void(const String &)> &h) :
@@ -50,23 +65,23 @@ class NextFunction {
 	template <typename F>
 	requires requires(F f, const String &s) { f(s); }
 	NextFunction(F &&f) : handler([fn = std::forward<F>(f)](const String &err) { fn(err); }) {
-		// log_d("NextFunction templated constructor called");
+		// express_log_d("NextFunction templated constructor called");
 	}
 
 	// Default constructor creates a no-op handler
 	NextFunction() : handler([](const String &){}) {
-		// log_d("NextFunction default constructor called");
+		// express_log_d("NextFunction default constructor called");
 	}
 
 	// Call with no arguments = success
 	void operator()() const {
-		// log_d("NextFunction called with no arguments");
+		// express_log_d("NextFunction called with no arguments");
 		handler("");
 	}
 
 	// Call with error message
 	void operator()(const String &error) const {
-		// log_d("NextFunction called with error: %s", error.c_str());
+		// express_log_d("NextFunction called with error: %s", error.c_str());
 		handler(error);
 	}
 };

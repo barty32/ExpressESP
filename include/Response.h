@@ -150,7 +150,7 @@ class Response {
 
 	void sendFile(File file, const String &path) {
 		if(!file) {
-			log_e("Failed to open file: %s", path.c_str());
+			express_log_e("Failed to open file: %s", file.path() ? file.path() : "NULL");
 			return;
 		}
 		size_t size = file.size();
@@ -409,46 +409,9 @@ class Response {
 			}
 			httpHeader += CRLFseparator;
 
-			log_d("Sending response with status code %d", _statusCode);
-			this->_idf_send(httpHeader.c_str(), httpHeader.length());
+		express_log_d("Sending response with status code %d", _statusCode);
 
-			log_d("Response headers:");
-			for(auto it : _headers) {
-				const String &field = it.first;
-				const String &value = it.second;
-				if(field.isEmpty())
-					continue;
-				String headerLine = field + ": " + value + CRLFseparator;
-				log_d("    %s", (field + ": " + value).c_str());
-				this->_idf_send(headerLine.c_str(), headerLine.length());
-			}
-
-			this->_idf_send(CRLFseparator, strlen(CRLFseparator));
-
-			_headersSent = true;
-
-			if(buf && len > 0) {
-				log_d("Sending response body of length %d", len);
-				this->_idf_send(buf, len);
-			}
-		}
-		catch(std::exception &e) {
-			log_e("Sending response failed: %s", e.what());
-		}
-
-		// for(auto it : _headers) {
-		// 	const String &field = it.first;
-		// 	const String &value = it.second;
-		// 	httpd_resp_set_hdr(req.req, field.c_str(), value.c_str());
-		// }
-
-		// httpd_resp_set_status(req.req, statusCodeStr.c_str());
-		// // httpd_resp_set_type(req.req, contentType.c_str());
-
-		// httpd_resp_send(req.req, (const char*)buf, len);
-	}
-
-  protected:
+			express_log_d("    %s", (field + ": " + value).c_str());
 
 	void _idf_send(const void* buf, size_t len) {
 		if(int status = httpd_send(req.req, (const char*)buf, len) < 0) {

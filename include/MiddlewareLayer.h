@@ -14,7 +14,7 @@ class MiddlewareLayer : public Layer {
 	  handler(h) {}
 
 	void handleRequest(Request &req, Response &res, const NextFunction &next) override {
-		log_d("Handling middleware layer at '%s'", path.c_str());
+		express_log_d("Handling middleware layer at '%s'", path.c_str());
 		handler(req, res, next);
 	}
 

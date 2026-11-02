@@ -245,7 +245,7 @@ class JsonRequest : public Request {
 		if(this->get("Content-Type").indexOf("application/json") < 0) {
 			return doc;
 		}
-		log_d("Parsing json body");
+		express_log_d("Parsing json body");
 		size_t len = this->payloadLength() + 1;
 		char* buf = new char[len];
 		if(!buf) {

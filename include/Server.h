@@ -32,9 +32,10 @@ class Server {
 		conf.uri_match_fn = httpd_uri_match_wildcard;
 
 		// Start the httpd server
-		log_d("Starting server on port %d (httpd_start)", port);
-		if(httpd_start(&_server, &conf) != ESP_OK) {
-			log_e("httpd_start failed");
+		express_log_d("Starting server on port %d (httpd_start)", port);
+		esp_err_t status = httpd_start(&_server, &conf);
+		if(status != ESP_OK) {
+			express_log_e("httpd_start failed, error: %s", esp_err_to_name(status));
 			return false;
 		}
 
@@ -48,7 +49,7 @@ class Server {
 
 	virtual void close() {
 		if(_server != NULL) {
-			log_d("Stopping server (httpd_stop)");
+			express_log_d("Stopping server (httpd_stop)");
 			httpd_stop(_server);
 			_server = NULL;
 		}
@@ -63,23 +64,23 @@ class Server {
 			.handler = this->_idf_handle_all,
 			.user_ctx = this
 		};
-		log_d("Registering * URI handler (httpd_register_uri_handler)");
+		express_log_d("Registering * URI handler (httpd_register_uri_handler)");
 		if(httpd_register_uri_handler(_server, &handler) != ESP_OK) {
-			log_e("httpd_register_uri_handler failed");
+			express_log_e("httpd_register_uri_handler failed");
 			return false;
 		}
 		return true;
 	}
 
 	static esp_err_t _idf_handle_all(httpd_req_t* req) {
-		log_d("Handling idf request for path %s", req->uri);
+		express_log_d("Handling idf request for path %s", req->uri);
 		if(req == nullptr || req->user_ctx == nullptr) {
-			log_e("Invalid request or user_ctx is null");
+			express_log_e("Invalid request or user_ctx is null");
 			return ESP_FAIL;
 		}
 		Server* server = static_cast<Server*>(req->user_ctx);
 		if(!server->_handler) {
-			log_w("No server handler defined");
+			express_log_w("No server handler defined");
 			return ESP_FAIL;
 		}
 
@@ -87,7 +88,7 @@ class Server {
 		auto response = std::make_unique<Response>(*request);
 
 		NextFunction next([&response](const String &error) {
-			log_d("Executing fallback next handler");
+			express_log_d("Executing fallback next handler");
 			if(!error.isEmpty()) {
 				// httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, error.c_str());
 				response->status(500).send(error);
@@ -97,9 +98,7 @@ class Server {
 				response->status(404).send("Not found");
 			}
 		});
-		log_d("Calling server handler");
-		server->_handler(*request, *response, next);
-		log_d("Handler finished");
+		express_log_d("Calling server handler");
 		return ESP_OK;
 	}
 };
@@ -230,9 +229,9 @@ class SecureServer : public Server {
 		conf.prvtkey_len = sizeof(ssl_key);
 
 		// Start the httpd server
-		log_d("Starting server on port %d (httpd_ssl_start)", port);
+		express_log_d("Starting server on port %d (httpd_ssl_start)", port);
 		if(httpd_ssl_start(&_server, &conf) != ESP_OK) {
-			log_e("httpd_ssl_start failed");
+			express_log_e("httpd_ssl_start failed");
 			return false;
 		}
 
