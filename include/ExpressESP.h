@@ -170,30 +170,30 @@ static inline Application express() {
 }
 
 
-static inline RequestHandler json() {
-	return [](Request &req, Response &res, const NextFunction &next) {
-		if(req.get("Content-Type").indexOf("application/json") < 0) {
-			return next();
-		}
-		#ifdef EXPRESS_USE_ARDUINOJSON
+// static inline RequestHandler json() {
+// 	return [](Request &req, Response &res, const NextFunction &next) {
+// 		if(req.get("Content-Type").indexOf("application/json") < 0) {
+// 			return next();
+// 		}
+// 		#ifdef EXPRESS_USE_ARDUINOJSON
 // 			express_log_d("Executing json middleware");
-			size_t len = req.payloadLength() + 1;
-			char* buf = new char[len];
-			if(!buf) {
-				res.sendStatus(413);
-				return;
-			}
-			req.readPayload(buf, len);
-			buf[len - 1] = '\0';
+// 			size_t len = req.payloadLength() + 1;
+// 			char* buf = new char[len];
+// 			if(!buf) {
+// 				res.sendStatus(413);
+// 				return;
+// 			}
+// 			req.readPayload(buf, len);
+// 			buf[len - 1] = '\0';
 
-			JsonDocument doc;
-			deserializeJson(doc, buf, len);
-			req.body = std::move(doc);
-			delete[] buf;
-		#endif
-		next();
-	};
-}
+// 			JsonDocument doc;
+// 			deserializeJson(doc, buf, len);
+// 			req.body = std::move(doc);
+// 			delete[] buf;
+// 		#endif
+// 		next();
+// 	};
+// }
 
 
 // class JsonRequest : public Request {
