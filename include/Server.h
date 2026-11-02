@@ -57,6 +57,7 @@ class Server {
 		httpd_config_t conf = HTTPD_DEFAULT_CONFIG();
 
 		conf.server_port = port;
+		conf.stack_size = 16384;
 		conf.lru_purge_enable = true;
 		conf.uri_match_fn = httpd_uri_match_wildcard;
 
