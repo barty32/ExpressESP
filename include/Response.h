@@ -7,17 +7,82 @@
 
 namespace express {
 
+struct CookieOptions {
+
+	enum class Priority {
+		NotSet = 0,
+		Low,
+		Medium,
+		High
+	};
+
+	enum class SameSite {
+		NotSet = 0,
+		Strict,
+		Lax,
+		None
+	};
+
+	// Path for the cookie. Defaults to "/".
+	String path;
+
+	// Domain name for the cookie. Defaults to the domain name of the app.
+	String domain;
+	
+	// Convenient option for setting the expiry time relative to the current time in milliseconds.
+	uint32_t maxAge = uint32_t(-1);// -1 means not set, 0 means delete cookie
+
+	// Expiry date of the cookie in GMT. If not specified or set to 0, creates a session cookie.
+	// Date expires;
+
+	// Flags the cookie to be accessible only by the web server.
+	bool httpOnly = false;
+
+	// Marks the cookie to be used with HTTPS only.
+	bool secure = false;
+
+	// Indicates that the cookie should be stored using partitioned storage.
+	bool partitioned = false;
+
+	// Value of the "Priority" Set-Cookie attribute.
+	Priority priority = Priority::NotSet;
+
+	// Value of the "SameSite" Set-Cookie attribute.
+	// More information at https://tools.ietf.org/html/draft-ietf-httpbis-cookie-same-site-00#section-4.1.1.
+	SameSite sameSite = SameSite::NotSet;
+
+	// Indicates if the cookie should be signed.
+	bool signed_ = false;// "signed" is a reserved keyword in C++
+};
+
 class Response {
 
+  public:
+	enum class Events {
+		Close,
+		Finish,
+		// Drain,
+		// Prefinish,
+	};
+
+	using EventHandler = std::function<void()>;
+
+  private:
+	const char* CRLFseparator = "\r\n";
+
 	bool _headersSent = false;
+	bool _finished = false;
 	int _statusCode = 200;
 	case_insensitive_multimap<String, String> _headers;
+
+	Server &_server;
 
   public:
 	const Request &req;
 	Application* app = nullptr;
 
-	Response(const Request &request) :
+	Response(Server &server, const Request &request) :
+	  _server(server),
 	  req(request) {}
 
 	bool headersSent() const {
@@ -107,24 +172,29 @@ class Response {
 		return *this;
 	}
 
-	Response &send(Stream &stream, size_t len) {
+	Response &send(Stream &stream) {
 		//TODO: do this properly
 		if(!this->hasHeader("Content-Type")) {
 			this->type("application/octet-stream");
 		}
 		// this->header("Content-Length", String(len));
 		this->header("Transfer-Encoding", "chunked");
-		this->end();
 		while(stream.available()) {
-			char buffer[1024];
-			size_t toRead = std::min((int)sizeof(buffer), stream.available());
+			constexpr int bufferSize = 1024;
+			int toRead = std::min(bufferSize, stream.available());
+			byte* buffer = new byte[toRead];
+			if(!buffer) {
+				express_log_e("Failed to allocate buffer for streaming response");
+				break;
+			}
 			size_t read = stream.readBytes(buffer, toRead);
 			String chunkHeader = String(read, HEX) + "\r\n";
-			this->_idf_send(chunkHeader.c_str(), chunkHeader.length());
-			this->_idf_send(buffer, read);
-			this->_idf_send("\r\n", 2);
+			this->write(chunkHeader);
+			this->write(buffer, read);
+			this->write("\r\n");
+			delete[] buffer;
 		}
-		this->_idf_send("0\r\n\r\n", 5);
+		this->end("0\r\n\r\n", 5);
 		return *this;
 	}
 
@@ -145,10 +215,10 @@ class Response {
 
 	void sendFile(FS& fs, const String& path) {
 		File file = fs.open(path, "r");
-		this->sendFile(file, path);
+		this->sendFile(file);
 	}
 
-	void sendFile(File file, const String &path) {
+	void sendFile(File file) {
 		if(!file) {
 			express_log_e("Failed to open file: %s", file.path() ? file.path() : "NULL");
 			return;
@@ -157,6 +227,7 @@ class Response {
 		// this->set("Content-Length", String(size));
 		if(!this->hasHeader("Content-Type")) {
 			String type = "application/octet-stream";
+			String path = file.path();
 			String extension = path.substring(path.lastIndexOf('.') + 1);
 			if(extension == "html") {
 				type = "text/html";
@@ -169,14 +240,31 @@ class Response {
 			}
 			this->type(type);
 		}
-		this->send(file, size);
+		// this->send(file);
+		this->header("Content-Length", String(size));
+		constexpr size_t bufferSize = 1024;
+		byte* buffer = new byte[bufferSize];
+		for(size_t sent = 0; sent < size; ) {
+			size_t toRead = std::min(bufferSize, size - sent);
+			size_t read = file.read(buffer, toRead);
+			this->write(buffer, read);
+			sent += read;
+		}
+		this->end();
 		file.close();
+		delete[] buffer;
 	}
 
-	void download(FS &fs, const String &path) {
+	void download(FS &fs, const String &path, const String &filename) {
+		//TODO: properly encode filename
+		this->header("Content-Disposition", "attachment" + (filename.isEmpty() ? "" : "; filename=\"" + filename + "\""));
+		this->sendFile(fs, path);
 	}
 
-	void download(FS& fs, const String &path, const String &filename) {
+	void download(File file, const String &filename) {
+		//TODO: properly encode filename
+		this->header("Content-Disposition", "attachment" + (filename.isEmpty() ? "" : "; filename=\"" + filename + "\""));
+		this->sendFile(file);
 	}
 
 	Response &contentType(const String &type) {
@@ -255,9 +343,34 @@ class Response {
 		return *this;
 	}
 
-	Response &cookie() {
-		//TBD
+	Response &cookie(const String &name, const String &value, const CookieOptions &options = CookieOptions()) {
+		CookieOptions opts = options;
+
+		// if(opts.signed && !req.secret) {
+		// 	throw new Error('cookieParser("secret") required for signed cookies');
+		// }
+
+		// if(opts.signed) {
+		// 	value = "s:" + sign(value);
+		// }
+
+		if(opts.maxAge != uint32_t(-1)) {
+			// opts.expires = new Date(Date.now() + maxAge);
+			opts.maxAge = opts.maxAge / 1000;// convert to seconds
+		}
+
+		if(opts.path.isEmpty()) {
+			opts.path = "/";
+		}
+
+		this->append("Set-Cookie", this->_serializeCookie(name, value, opts));
 		return *this;
+	}
+
+	Response &cookie(const String &name, const JsonDocument &json, const CookieOptions &options = CookieOptions()) {
+		String data;
+		serializeJson(json, data);
+		return this->cookie(name, "j:" + data, options);
 	}
 
 	Response &location(const String &url) {
@@ -272,15 +385,24 @@ class Response {
 	}
 
 	void redirect(int status, const String &url) {
-		//TBD
+		String address = this->location(url).get("Location");
+
+		this->status(status);
+		//TODO: format body based on Accept header
+		//TODO: escape address
+		String body = "<p>" + String(getStatusMessage(status)) + "Redirecting to " + address + "</p>";
+
+		this->send(body);
 	}
 
 	void render(const String &view, ...) {
 		//TBD
+		static_assert("Not implemented!");
 	}
 
 	Response &vary(const String &field) {
 		//TBD
+		static_assert("Not implemented!");
 		return *this;
 	}
 
@@ -293,6 +415,8 @@ class Response {
 
 
 	//low level (nodejs OutgoingMessage)
+	void on(Events event, const EventHandler &handler);
+	
 
 
 	//set a single header. if it exists, it is replaced
@@ -322,7 +446,7 @@ class Response {
 	>
 	Response &setHeaders(const Container &headers) {
 		//TODO: proper implementation
-		for(auto it : headers) {
+		for(const auto &it : headers) {
 			this->set(it.first, it.second);
 		}
 		return *this;
@@ -340,7 +464,7 @@ class Response {
 		>
 	>
 	Response &appendHeader(const String &name, const Container &values) {
-		for (const auto &v : values) {
+		for(const auto &v : values) {
 			_headers.insert({name, v});
 		}
 		return *this;
@@ -393,28 +517,71 @@ class Response {
 		_headers.erase(name);
 	}
 
+	void flushHeaders() {
+		if(!_headersSent) {
+			this->_sendHttpHeader();
+			this->_sendHeaders();
+			_headersSent = true;
+		}
+	}
+
+	void write(const String &data) {
+		this->write(data.c_str(), data.length());
+	}
+
+	void write(const void* buf, size_t len) {
+		if(_finished) {
+			throw std::runtime_error("Response already finished");
+		}
+		this->flushHeaders();
+		if(buf && len > 0) {
+			express_log_d("Sending response chunk of length %d", len);
+			this->_idf_send(buf, len);
+		}
+	}
+
 	void end() {
 		this->end(nullptr, 0);
 	}
 
 	void end(const void* buf, size_t len) {
+		this->write(buf, len);
+		_finished = true;
+	}
 
-		try {
-			String httpHeader = "HTTP/1.1 " + String(_statusCode);
-			const char* statusMsg = getStatusMessage(_statusCode);
-			const char* CRLFseparator = "\r\n";
-			if(statusMsg) {
-				httpHeader += " ";
-				httpHeader += statusMsg;
-			}
-			httpHeader += CRLFseparator;
+  protected:
+
+	void _sendHttpHeader() {
+		String httpHeader = "HTTP/1.1 " + String(_statusCode);
+		const char* statusMsg = getStatusMessage(_statusCode);
+		const char* CRLFseparator = "\r\n";
+		if(statusMsg) {
+			httpHeader += " ";
+			httpHeader += statusMsg;
+		}
+		httpHeader += CRLFseparator;
 
 		express_log_d("Sending response with status code %d", _statusCode);
+		this->_idf_send(httpHeader.c_str(), httpHeader.length());
+	}
 
+	void _sendHeaders() {
+		express_log_d("Sending response headers:");
+		for(const auto &it : _headers) {
+			const String &field = it.first;
+			const String &value = it.second;
+			if(field.isEmpty())
+				continue;
+			String headerLine = field + ": " + value + CRLFseparator;
 			express_log_d("    %s", (field + ": " + value).c_str());
+			this->_idf_send(headerLine.c_str(), headerLine.length());
+		}
+		this->_idf_send(CRLFseparator, strlen(CRLFseparator));
+	}
 
 	void _idf_send(const void* buf, size_t len) {
-		if(int status = httpd_send(req.req, (const char*)buf, len) < 0) {
+		int status = httpd_send(req.req, (const char*)buf, len);
+		if(status < 0) {
 			switch(status) {
 				case HTTPD_SOCK_ERR_INVALID:
 					throw std::runtime_error("Failed to send response: HTTPD_SOCK_ERR_INVALID");
@@ -426,6 +593,80 @@ class Response {
 					throw std::runtime_error("Failed to send response");
 			}
 		}
+	}
+
+	String _serializeCookie(const String &name, const String &value, const CookieOptions &options) const {
+
+		String str = name + "=" + value;
+		if(options.maxAge != uint32_t(-1)) {
+			str += "; Max-Age=" + String(options.maxAge);
+		}
+
+		if (!options.domain.isEmpty()) {
+			// if (!domainValueRegExp.test(opt.domain)) {
+			// 	throw new TypeError('option domain is invalid');
+			// }
+			str += "; Domain=" + options.domain;
+		}
+
+		if(!options.path.isEmpty()) {
+			//  if(!pathValueRegExp.test(options.path)) {
+			// 	 throw new TypeError('option path is invalid');
+			//  }
+			str += "; Path=" + options.path;
+		}
+
+		//  if(options.expires) {
+		// 	 var expires = opt.expires
+
+		// 				   if(!isDate(expires) || isNaN(expires.valueOf())) {
+		// 		 throw new TypeError('option expires is invalid');
+		// 	 }
+
+		// 	 str += '; Expires=' + expires.toUTCString()
+		//  }
+
+		 if(options.httpOnly) {
+			 str += "; HttpOnly";
+		 }
+
+		 if(options.secure) {
+			 str += "; Secure";
+		 }
+
+		 if(options.partitioned) {
+			 str += "; Partitioned";
+		 }
+
+		switch(options.priority) {
+			case CookieOptions::Priority::Low:
+				str += "; Priority=Low";
+				break;
+			case CookieOptions::Priority::Medium:
+				str += "; Priority=Medium";
+				break;
+			case CookieOptions::Priority::High:
+				str += "; Priority=High";
+				break;
+			default:
+				break;
+		}
+
+		switch(options.sameSite) {
+			case CookieOptions::SameSite::Lax:
+				str += "; SameSite=Lax";
+				break;
+			case CookieOptions::SameSite::Strict:
+				str += "; SameSite=Strict";
+				break;
+			case CookieOptions::SameSite::None:
+				str += "; SameSite=None";
+				break;
+			default:
+				break;
+		}
+
+		return str;
 	}
 };
 
