@@ -11,6 +11,7 @@ class Request {
 	friend class Response;
 
 	httpd_req_t* req;
+	Socket _socket;
 
   public:
 
@@ -21,9 +22,14 @@ class Request {
 
 	Request(httpd_req_t* r) :
 	  req(r),
+	  _socket(r->handle, httpd_req_to_sockfd(r)),
 	  method(static_cast<httpd_method_t>(req->method)) {}
 
 	virtual ~Request() = default;
+
+	Socket getSocket() const {
+		return _socket;
+	}
 
 	String get(const String &name) const {
 		return this->header(name);

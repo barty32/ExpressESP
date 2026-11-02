@@ -5,6 +5,7 @@
 #include <Arduino.h>
 #include <FS.h>
 #include <esp_https_server.h>
+#include <lwip/sockets.h>
 
 #ifdef EXPRESS_USE_ARDUINOJSON
 	#include <ArduinoJson.h>
@@ -173,9 +174,10 @@ template <typename H>
 // 	return true;
 // }();
 concept LambdaHandler = requires { &H::operator(); };
+// concept LambdaHandler = requires { &std::remove_reference_t<H>::operator(); };
 
 template <typename T>
-concept HandlerLike = is_handler<std::decay_t<T>>::value || LambdaHandler<T>;
+concept HandlerLike = is_handler<std::decay_t<T>>::value || LambdaHandler<T> || std::is_convertible_v<std::decay_t<T>, RequestHandler>;
 //TODO: handle function pointers
 
 // Adapt 2-arg handler to unified RequestHandler signature (adds implicit next())
@@ -292,6 +294,58 @@ class Layer {
 			return path1 == path2;
 		}
 		return path2.startsWith(path1);
+	}
+};
+
+
+class Socket {
+
+  public: //temp while debugging
+//   protected:
+
+	httpd_handle_t _server;
+	int _socketFd;
+
+  public:
+
+	Socket(httpd_handle_t server, int socketFd) :
+	  _server(server),
+	  _socketFd(socketFd){}
+
+	size_t read(char* buf, size_t len) const {
+		return httpd_socket_recv(_server, _socketFd, buf, len, 0);
+	}
+
+	size_t send(const char* buf, size_t len) const {
+		return httpd_socket_send(_server, _socketFd, buf, len, 0);
+	}
+
+	IPAddress localIP() const {
+		sockaddr_in6 addr;
+		socklen_t addr_len = sizeof(addr);
+		if(getsockname(_socketFd, (sockaddr*)&addr, &addr_len) == 0) {
+			//is this correct? https://esp32.com/viewtopic.php?t=8317
+			return IPAddress(addr.sin6_addr.un.u32_addr[3]);
+		}
+		return IPAddress();
+	}
+
+	IPAddress remoteIP() const {
+		//https://esp32.com/viewtopic.php?t=8680
+		sockaddr_in6 addr;
+		socklen_t addr_len = sizeof(addr);
+		if(getpeername(_socketFd, (sockaddr*)&addr, &addr_len) == 0) {
+			return IPAddress(addr.sin6_addr.un.u32_addr[3]);
+		}
+		return IPAddress();
+	}
+
+	int _getSocketFd() const {
+		return _socketFd;
+	}
+
+	bool operator==(const Socket &other) const {
+		return _server == other._server && _socketFd == other._socketFd;
 	}
 };
 

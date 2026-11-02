@@ -8,6 +8,9 @@
 #include "Server.h"
 
 #include "middleware/cors.h"
+#include "middleware/static.h"
+
+#include "EventSource.h"
 
 namespace express {
 
