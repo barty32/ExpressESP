@@ -18,6 +18,8 @@
 #include <type_traits>
 #include <tuple>
 
+#include "StringUtils.h"
+
 static const char* TAG = "express";
 // #define express_log_v(format, ...) ESP_LOGV(TAG, ##__VA_ARGS__)
 // #define express_log_d(format, ...) ESP_LOGD(TAG, ##__VA_ARGS__)
@@ -44,6 +46,8 @@ class Router;
 class Route;
 class Layer;
 class Application;
+
+class URLSearchParams;
 
 // using NextFunction = std::function<void(const String &error)>;
 class NextFunction {

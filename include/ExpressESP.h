@@ -11,6 +11,7 @@
 #include "middleware/static.h"
 
 #include "EventSource.h"
+#include "URLSearchParams.h"
 
 namespace express {
 
