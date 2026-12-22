@@ -34,6 +34,7 @@ class Request {
 
 	friend class Response;
 	friend class RequestBodyStream;
+	friend class EventSource;
 
 	httpd_req_t* req;
 	Socket _socket;
