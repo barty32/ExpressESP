@@ -153,11 +153,18 @@ class Server {
 		try {
 			server->_handler(*request, *response, next);
 		}
+		// An uncaught exception must still answer the request, otherwise the client waits until it times out
 		catch(const std::exception &e) {
 			express_log_e("Exception in server handler: %s", e.what());
+			if(!response->headersSent()) {
+				response->type("text/plain").status(500).send(String(e.what()));
+			}
 		}
 		catch(...) {
 			express_log_e("Unknown exception in server handler");
+			if(!response->headersSent()) {
+				response->sendStatus(500);
+			}
 		}
 		express_log_d("Handler finished");
 		return ESP_OK;
