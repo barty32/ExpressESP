@@ -30,7 +30,7 @@ struct CookieOptions {
 	String domain;
 	
 	// Convenient option for setting the expiry time relative to the current time in milliseconds.
-	uint32_t maxAge = uint32_t(-1);// -1 means not set, 0 means delete cookie
+	uint64_t maxAge = uint64_t(-1);// -1 means not set, 0 means delete cookie (64 bits: browsers accept up to 400 days)
 
 	// Expiry date of the cookie in GMT. If not specified or set to 0, creates a session cookie.
 	// Date expires;
@@ -354,7 +354,7 @@ class Response {
 		// 	value = "s:" + sign(value);
 		// }
 
-		if(opts.maxAge != uint32_t(-1)) {
+		if(opts.maxAge != uint64_t(-1)) {
 			// opts.expires = new Date(Date.now() + maxAge);
 			opts.maxAge = opts.maxAge / 1000;// convert to seconds
 		}
@@ -598,7 +598,7 @@ class Response {
 	String _serializeCookie(const String &name, const String &value, const CookieOptions &options) const {
 
 		String str = name + "=" + value;
-		if(options.maxAge != uint32_t(-1)) {
+		if(options.maxAge != uint64_t(-1)) {
 			str += "; Max-Age=" + String(options.maxAge);
 		}
 
