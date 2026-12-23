@@ -12,6 +12,21 @@ struct ServeStaticOptions {
 	bool redirect = true; // Redirect to trailing "/" when the pathname is a dir.
 };
 
+// true if the path has a ".." segment, which could lead out of the served directory
+static inline bool hasParentSegment(const String &path) {
+	const char* segment = path.c_str();
+	while(segment) {
+		if(*segment == '/') {
+			segment++;
+		}
+		if(segment[0] == '.' && segment[1] == '.' && (segment[2] == '/' || segment[2] == '\0')) {
+			return true;
+		}
+		segment = strchr(segment, '/');
+	}
+	return false;
+}
+
 static inline RequestHandler serveStatic(FS &fs, String root, ServeStaticOptions options = ServeStaticOptions{}) {
 	if(!root.endsWith("/")) {
 		root += "/";
@@ -27,6 +42,11 @@ static inline RequestHandler serveStatic(FS &fs, String root, ServeStaticOptions
 			res.header("Allow", "GET, HEAD");
 			res.header("Content-Length", "0");
 			res.status(405).end();
+			return;
+		}
+
+		if(hasParentSegment(req.path())) {
+			res.sendStatus(403);
 			return;
 		}
 
