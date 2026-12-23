@@ -2,6 +2,7 @@
 
 #include "common.h"
 #include <list>
+#include <memory>
 #include "Request.h"
 #include "case_insensitive"
 
@@ -182,17 +183,13 @@ class Response {
 		while(stream.available()) {
 			constexpr int bufferSize = 1024;
 			int toRead = std::min(bufferSize, stream.available());
-			byte* buffer = new byte[toRead];
-			if(!buffer) {
-				express_log_e("Failed to allocate buffer for streaming response");
-				break;
-			}
-			size_t read = stream.readBytes(buffer, toRead);
+			// write() throws when the client is gone
+			auto buffer = std::make_unique<byte[]>(toRead);
+			size_t read = stream.readBytes(buffer.get(), toRead);
 			String chunkHeader = String(read, HEX) + "\r\n";
 			this->write(chunkHeader);
-			this->write(buffer, read);
+			this->write(buffer.get(), read);
 			this->write("\r\n");
-			delete[] buffer;
 		}
 		this->end("0\r\n\r\n", 5);
 		return *this;
@@ -243,16 +240,16 @@ class Response {
 		// this->send(file);
 		this->header("Content-Length", String(size));
 		constexpr size_t bufferSize = 1024;
-		byte* buffer = new byte[bufferSize];
+		// write() throws when the client is gone
+		auto buffer = std::make_unique<byte[]>(bufferSize);
 		for(size_t sent = 0; sent < size; ) {
 			size_t toRead = std::min(bufferSize, size - sent);
-			size_t read = file.read(buffer, toRead);
-			this->write(buffer, read);
+			size_t read = file.read(buffer.get(), toRead);
+			this->write(buffer.get(), read);
 			sent += read;
 		}
 		this->end();
 		file.close();
-		delete[] buffer;
 	}
 
 	void download(FS &fs, const String &path, const String &filename) {
@@ -519,9 +516,10 @@ class Response {
 
 	void flushHeaders() {
 		if(!_headersSent) {
+			// Set before sending: when it fails halfway, a new response can't be started on this connection either
+			_headersSent = true;
 			this->_sendHttpHeader();
 			this->_sendHeaders();
-			_headersSent = true;
 		}
 	}
 

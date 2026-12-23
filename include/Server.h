@@ -156,18 +156,31 @@ class Server {
 		// An uncaught exception must still answer the request, otherwise the client waits until it times out
 		catch(const std::exception &e) {
 			express_log_e("Exception in server handler: %s", e.what());
-			if(!response->headersSent()) {
-				response->type("text/plain").status(500).send(String(e.what()));
-			}
+			return Server::_sendServerError(*response, e.what());
 		}
 		catch(...) {
 			express_log_e("Unknown exception in server handler");
-			if(!response->headersSent()) {
-				response->sendStatus(500);
-			}
+			return Server::_sendServerError(*response, "Internal Server Error");
 		}
 		express_log_d("Handler finished");
 		return ESP_OK;
+	}
+
+	// Answers a request whose handler threw. Never throws itself: the exception often means that the client is gone, so
+	// sending the error fails as well. ESP_FAIL makes ESP-IDF close the connection.
+	static esp_err_t _sendServerError(Response &response, const char* message) noexcept {
+		if(response.headersSent()) {
+			// The response is incomplete, closing the connection is the only way to tell the client
+			return ESP_FAIL;
+		}
+		try {
+			response.type("text/plain").status(500).send(String(message));
+			return ESP_OK;
+		}
+		catch(...) {
+			express_log_w("Failed to send the error response");
+			return ESP_FAIL;
+		}
 	}
 
 	static void _idf_handle_event(void* arg, esp_event_base_t event_base, int32_t event_id, void* event_data) {
