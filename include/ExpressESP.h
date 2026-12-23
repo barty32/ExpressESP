@@ -208,13 +208,13 @@ static inline Application express() {
 
 
 struct HTTP {
-	static Server &createServer(int options, RequestHandler requestListener) {
+	static Server &createServer(const ServerOptions &options, RequestHandler requestListener) {
 		express_log_d("Creating Server instance");
-		Server* s = new Server(requestListener);
+		Server* s = new Server(options, requestListener);
 		return *s;
 	}
 
-	static Server &createServer(int options, Application &app) {
+	static Server &createServer(const ServerOptions &options, Application &app) {
 		return HTTP::createServer(options, [&app](Request &req, Response &res, const NextFunction &next) {
 			express_log_d("Calling app handler from server");
 			app.handle(req, res, next);
@@ -222,11 +222,11 @@ struct HTTP {
 	}
 
 	static Server &createServer(RequestHandler requestListener) {
-		return HTTP::createServer(0, requestListener);
+		return HTTP::createServer(ServerOptions(), requestListener);
 	}
 
 	static Server &createServer(Application &app) {
-		return HTTP::createServer(0, app);
+		return HTTP::createServer(ServerOptions(), app);
 	}
 
 	//after calling this function the server reference is no longer valid
@@ -236,25 +236,17 @@ struct HTTP {
 };
 
 struct HTTPS {
-	static SecureServer &createServer(int options, RequestHandler requestListener) {
+	static SecureServer &createServer(const SecureServerOptions &options, RequestHandler requestListener) {
 		express_log_d("Creating Server instance");
-		SecureServer* s = new SecureServer(requestListener);
+		SecureServer* s = new SecureServer(options, requestListener);
 		return *s;
 	}
 
-	static SecureServer &createServer(int options, Application &app) {
+	static SecureServer &createServer(const SecureServerOptions &options, Application &app) {
 		return HTTPS::createServer(options, [&app](Request &req, Response &res, const NextFunction &next) {
 			express_log_d("Calling app handler from server");
 			app.handle(req, res, next);
 		});
-	}
-
-	static SecureServer &createServer(RequestHandler requestListener) {
-		return HTTPS::createServer(0, requestListener);
-	}
-
-	static SecureServer &createServer(Application &app) {
-		return HTTPS::createServer(0, app);
 	}
 
 	//after calling this function the server reference is no longer valid

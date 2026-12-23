@@ -116,12 +116,13 @@ class Request {
 
 	String protocol() const {
 		//TODO, handle X-Forwarded-Proto
-		//maybe can be extracted from req->uri?
-		return "http";
+		return this->secure() ? "https" : "http";
 	}
 
+	/** @return `true` if the request came over TLS. */
 	bool secure() const {
-		return false; //TODO
+		// Only the HTTPS server has a transport context (the TLS configuration)
+		return httpd_get_global_transport_ctx(req->handle) != nullptr;
 	}
 
 	String host() const {

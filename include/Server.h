@@ -2,12 +2,33 @@
 
 #include "common.h"
 
+#include "Certificate.h"
 #include "Request.h"
 #include "Response.h"
 
 #include <variant>
 
 namespace express {
+
+struct ServerOptions {
+	/**
+	 * Maximum number of simultaneously open connections. ESP-IDF needs 3 more sockets for each server, the sum over all
+	 * servers and other users of sockets (MQTT, OTA, ...) must fit in CONFIG_LWIP_MAX_SOCKETS.
+	 */
+	uint16_t maxOpenSockets = 7;
+	/** Stack size of the server task in bytes, all handlers run in it. */
+	size_t stackSize = 16384;
+};
+
+struct SecureServerOptions : ServerOptions {
+	/** Server certificate with its private key. */
+	Certificate certificate;
+
+	SecureServerOptions() {
+		// TLS handshakes run in the server task as well
+		stackSize = 20480;
+	}
+};
 
 class Server {
 
@@ -30,6 +51,9 @@ class Server {
 
 	httpd_handle_t _server = nullptr;
 	RequestHandler _handler = nullptr;
+	ServerOptions _options;
+	uint16_t _port = 0;
+	esp_event_handler_instance_t _eventHandlerInstance = nullptr;
 
 	using EventHandler = std::function<void()>;
 	using ConnectionEventHandler = std::function<void(Socket)>;
@@ -47,8 +71,22 @@ class Server {
 	Server(RequestHandler handler) :
 	  _handler(handler) {}
 
+	/**
+	 * @param options Server configuration.
+	 * @param handler Function called for each request.
+	 */
+	Server(const ServerOptions &options, RequestHandler handler) :
+	  _handler(handler),
+	  _options(options) {}
+
+	Server(const Server &) = delete;
+	Server &operator=(const Server &) = delete;
+
 	virtual ~Server() {
-		this->close();
+		Server::close();
+		if(_eventHandlerInstance) {
+			esp_event_handler_instance_unregister(ESP_HTTP_SERVER_EVENT, ESP_EVENT_ANY_ID, _eventHandlerInstance);
+		}
 	}
 
 	virtual bool listen(uint16_t port = 80) {
@@ -57,7 +95,8 @@ class Server {
 		httpd_config_t conf = HTTPD_DEFAULT_CONFIG();
 
 		conf.server_port = port;
-		conf.stack_size = 16384;
+		conf.stack_size = _options.stackSize;
+		conf.max_open_sockets = _options.maxOpenSockets;
 		conf.lru_purge_enable = true;
 		conf.uri_match_fn = httpd_uri_match_wildcard;
 
@@ -69,17 +108,7 @@ class Server {
 			return false;
 		}
 
-		// Register catch-all handler
-		if(!this->_idf_register_handler()) {
-			this->close();
-			return false;
-		}
-
-		this->_idf_register_event_handler();
-
-		this->_triggerEvent(Events::Listening);
-
-		return true;
+		return this->_onStarted(port);
 	}
 
 	virtual void on(Events event, EventHandlers &&handler) {
@@ -96,6 +125,23 @@ class Server {
 
   protected:
 
+	// Common part of listen(), called once the ESP-IDF server is running
+	bool _onStarted(uint16_t port) {
+		_port = port;
+
+		// Register catch-all handler
+		if(!this->_idf_register_handler()) {
+			this->close();
+			return false;
+		}
+
+		this->_idf_register_event_handler();
+
+		this->_triggerEvent(Events::Listening);
+
+		return true;
+	}
+
 	bool _idf_register_handler() {
 		httpd_uri_t handler = {
 			.uri = "*",
@@ -111,14 +157,34 @@ class Server {
 		return true;
 	}
 
+	// ESP-IDF posts ESP_HTTP_SERVER_EVENT for TLS connections as well, so this is used by both server types.
+	// The handler must be registered as an instance: plain esp_event_handler_register() keeps only one argument
+	// per function, so a second server would take over the events of the first one.
 	bool _idf_register_event_handler() {
+		if(_eventHandlerInstance) {
+			return true;
+		}
 		esp_event_loop_create_default();
-		return esp_event_handler_register(
+		return esp_event_handler_instance_register(
 			ESP_HTTP_SERVER_EVENT,
 			ESP_EVENT_ANY_ID,
 			this->_idf_handle_event,
-			this
+			this,
+			&_eventHandlerInstance
 		) == ESP_OK;
+	}
+
+	// Server events are global in ESP-IDF, this tells whether a connection belongs to this server
+	bool _ownsSocket(int socketFd) const {
+		sockaddr_storage addr;
+		socklen_t len = sizeof(addr);
+		if(getsockname(socketFd, (sockaddr*)&addr, &len) != 0) {
+			return false;
+		}
+		const uint16_t port = addr.ss_family == AF_INET6 ?
+			((sockaddr_in6*)&addr)->sin6_port :
+			((sockaddr_in*)&addr)->sin_port;
+		return ntohs(port) == _port;
 	}
 
 	static esp_err_t _idf_handle_all(httpd_req_t* req) {
@@ -199,6 +265,9 @@ class Server {
 
 			case HTTP_SERVER_EVENT_ON_CONNECTED: {
 				int socketFd = *(int*)event_data;
+				if(!server->_ownsSocket(socketFd)) {
+					break;
+				}
 				express_log_d("Client connected, socket fd: %d", socketFd);
 				Socket socket(server->_server, socketFd);
 				server->_triggerEvent(Events::Connect, socket);
@@ -249,151 +318,58 @@ class Server {
 	}
 };
 
-// static const uint8_t ssl_key[] =
-// 	"-----BEGIN PRIVATE KEY-----\n"
-// 	"MIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQCwYp7epz++0QkH\n"
-// 	"JioMD7U7BitLgpcYPi8Cid1l7snt6Kp546iQsDBJ3l8xnRtPU7ANEsjT8KxIHmyw\n"
-// 	"h/NGp94FlOKRw3ahh3yUGtowS9vdHv+S+TAfuj07NjSnKIyv5KnGZJ+fDFl4Q1tT\n"
-// 	"aQJybY1Z4itirL6/2CGEm8g/iYhLNDBsRMfpDpfXe4URyWiM3Rhf7ztqZdveb9al\n"
-// 	"3pAJZIDTLWCFQI1MvQjKamkAQkES/gZj0iUZFwbGJPBj54nkuLFLKedw7DbwgrVg\n"
-// 	"0+n3fQ9b/gQepw5PxQjyobY2DsDgGZV+MFjUmaUTa+XX68SrG4wJ+DwrkdmpHReB\n"
-// 	"vFi1Hg1hAgMBAAECggEAaTCnZkl/7qBjLexIryC/CBBJyaJ70W1kQ7NMYfniWwui\n"
-// 	"f0aRxJgOdD81rjTvkINsPp+xPRQO6oOadjzdjImYEuQTqrJTEUnntbu924eh+2D9\n"
-// 	"Mf2CAanj0mglRnscS9mmljZ0KzoGMX6Z/EhnuS40WiJTlWlH6MlQU/FDnwC6U34y\n"
-// 	"JKy6/jGryfsx+kGU/NRvKSru6JYJWt5v7sOrymHWD62IT59h3blOiP8GMtYKeQlX\n"
-// 	"49om9Mo1VTIFASY3lrxmexbY+6FG8YO+tfIe0tTAiGrkb9Pz6tYbaj9FjEWOv4Vc\n"
-// 	"+3VMBUVdGJjgqvE8fx+/+mHo4Rg69BUPfPSrpEg7sQKBgQDlL85G04VZgrNZgOx6\n"
-// 	"pTlCCl/NkfNb1OYa0BELqWINoWaWQHnm6lX8YjrUjwRpBF5s7mFhguFjUjp/NW6D\n"
-// 	"0EEg5BmO0ePJ3dLKSeOA7gMo7y7kAcD/YGToqAaGljkBI+IAWK5Su5yldrECTQKG\n"
-// 	"YnMKyQ1MWUfCYEwHtPvFvE5aPwKBgQDFBWXekpxHIvt/B41Cl/TftAzE7/f58JjV\n"
-// 	"MFo/JCh9TDcH6N5TMTRS1/iQrv5M6kJSSrHnq8pqDXOwfHLwxetpk9tr937VRzoL\n"
-// 	"CuG1Ar7c1AO6ujNnAEmUVC2DppL/ck5mRPWK/kgLwZSaNcZf8sydRgphsW1ogJin\n"
-// 	"7g0nGbFwXwKBgQCPoZY07Pr1TeP4g8OwWTu5F6dSvdU2CAbtZthH5q98u1n/cAj1\n"
-// 	"noak1Srpa3foGMTUn9CHu+5kwHPIpUPNeAZZBpq91uxa5pnkDMp3UrLIRJ2uZyr8\n"
-// 	"4PxcknEEh8DR5hsM/IbDcrCJQglM19ZtQeW3LKkY4BsIxjDf45ymH407IQKBgE/g\n"
-// 	"Ul6cPfOxQRlNLH4VMVgInSyyxWx1mODFy7DRrgCuh5kTVh+QUVBM8x9lcwAn8V9/\n"
-// 	"nQT55wR8E603pznqY/jX0xvAqZE6YVPcw4kpZcwNwL1RhEl8GliikBlRzUL3SsW3\n"
-// 	"q30AfqEViHPE3XpE66PPo6Hb1ymJCVr77iUuC3wtAoGBAIBrOGunv1qZMfqmwAY2\n"
-// 	"lxlzRgxgSiaev0lTNxDzZkmU/u3dgdTwJ5DDANqPwJc6b8SGYTp9rQ0mbgVHnhIB\n"
-// 	"jcJQBQkTfq6Z0H6OoTVi7dPs3ibQJFrtkoyvYAbyk36quBmNRjVh6rc8468bhXYr\n"
-// 	"v/t+MeGJP/0Zw8v/X2CFll96\n"
-// 	"-----END PRIVATE KEY-----";
-
-static const uint8_t ssl_key[] = R"(-----BEGIN PRIVATE KEY-----
-MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQDCbfKQzUoXZkSd
-s5HCMxokOb2I2dbB6fR0R6ZFqCZKQO4wMC0Ywo2vl4tXlc8tNVOzlvZSsNikBqL2
-M03Qyijzm6xHvjPaPrA62JqtHDBXnsky1FFnLt5Mu3KNmd1Pu4p3i/cih5oXSOWf
-ypSWjQY0GIwIvXyogxwtqm83uaDKcNViPPx+6I/z5JCR5jEakJGs3GRtfkyfNQz7
-OnW/5p2TqyHxEpq35BnHF6PClcsnVA5vEeGM82IuF9QQ6WOzyk3C4Khg8m4Dhs2j
-zIotXdFd3RwCuuSmc+TCCg08VyQnDBkFM0ueiABNb5WANUhG1FX3y0sJnly0wYmU
-l87Va/cTAgMBAAECggEAIAmb8a5SKh7o6Y+AUh63jQaSq60xjQxvAoYX6Nx3Sr7+
-QKR/mdfdHvT6ufjuhYWHAE280w1e9VA+pBD6HpBhRRr+vWejBbBUu62bdzDw6k84
-2g5QR49ahAxTKPAUnqHJhD9k/qSXiISziawI5fHg9s6grIQEuYO5LfEqmGUXEKRT
-i6tdtlvTJXs0cQ3l1il3g5zXQx7PIqPLS71a4rkzf4WMwYSnG2XiFAwDjYUHpyv9
-Mpvsp5gomdjgdtq4afSWzQda2bkhpW8U/L4kWqhoir5hols17FIUiKxBNH/Jt0jH
-nAFOCm84EpZy51SFFvFBza3zDomjlJztKqrA/k6H2QKBgQDjD6yk0HTY4tnkfXGv
-ZXnE8evIwqoXBW5n7VnksE19Mhn38TEsEKRB6YlthLjChoKjhcnE6ybkCMrQCVjp
-K2MqigDp5eOKDct1fInhqgOBTyqcB55F4INxH3Wqk8Zh6XzPQDEmn0u+6T5SJu1x
-MasyIzTb4rwITDowEMjol0sWvwKBgQDbNZjqPONVjpRt0nModAhq/SpuArqNtHJf
-LiYzIuSHmmmjxm53rx62/K3eZg4HmqOoDux7d48vRqrcKaAYL0rWqUKNmOeBlzkL
-931sQegLqYvHe+7urFY5fYhGSdAqu/7HjuPMxRQiDofZXWtLU08xpwffh664G/56
-HsB4dZBorQKBgEurwJyYwCg7yeQFDmsmxWMmQK8CeQ79B2NpTYkSXHC5zr+7yOhn
-j2ZL/znZfn2NuGHox2px998NMxIL226xv/XAUjehHqi2mjTIUWc8criYepnPTCb7
-gLKlimBTqUyeNLMZMIgvlF3Ge7eDM6SCqgwmgYo6UPHu/YFhRqOFMEgfAoGBAJSp
-E4v/QPj72cNkzn4nurG8ATNcHGIPduT/qh5R0oP3/x53auE13PGiCNPjiC41/Djz
-7gKJgYxBM4xdmlnscKeFYEIg6Rekk6Z+8Asj4xdNoyLk9JPeQhd4/5sTYd4pYk65
-o9lx6gZyrkSGK0aJOBLnQNqh7KalLX5qLoNCz219AoGAF4RztqkwYoo8v+f0bmzc
-E4yMb82KfMyD5IydPkm3WHlzmCjJZqv1gE9XsKM1oKH5AvgA7kQQAtQGYyu79oIr
-k0WyO5TydD3K8g6yUCXvwdxhzSzjoIUTJ3Yjhowhs5QWcWrJjqNObQ8KOe8unzhB
-4u1lZwWs8rtI/hQ5KfbN4uw=
------END PRIVATE KEY-----)";
-
-// static const uint8_t ssl_cert[] =
-// 	"-----BEGIN CERTIFICATE-----\n"
-// 	"MIIDOzCCAiOgAwIBAgIUG/S51QF4EeUkdaqg54oogqIKBZkwDQYJKoZIhvcNAQEL\n"
-// 	"BQAwJTEjMCEGA1UEAwwaRVNQMzIgSFRUUFMgc2VydmVyIGV4YW1wbGUwHhcNMjUw\n"
-// 	"NDAyMDcwMzI2WhcNMzUwMzMxMDcwMzI2WjAlMSMwIQYDVQQDDBpFU1AzMiBIVFRQ\n"
-// 	"UyBzZXJ2ZXIgZXhhbXBsZTCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEB\n"
-// 	"ALBint6nP77RCQcmKgwPtTsGK0uClxg+LwKJ3WXuye3oqnnjqJCwMEneXzGdG09T\n"
-// 	"sA0SyNPwrEgebLCH80an3gWU4pHDdqGHfJQa2jBL290e/5L5MB+6PTs2NKcojK/k\n"
-// 	"qcZkn58MWXhDW1NpAnJtjVniK2Ksvr/YIYSbyD+JiEs0MGxEx+kOl9d7hRHJaIzd\n"
-// 	"GF/vO2pl295v1qXekAlkgNMtYIVAjUy9CMpqaQBCQRL+BmPSJRkXBsYk8GPnieS4\n"
-// 	"sUsp53DsNvCCtWDT6fd9D1v+BB6nDk/FCPKhtjYOwOAZlX4wWNSZpRNr5dfrxKsb\n"
-// 	"jAn4PCuR2akdF4G8WLUeDWECAwEAAaNjMGEwHQYDVR0OBBYEFMnmdJKOEepXrHI/\n"
-// 	"ivM6mVqJgAX8MB8GA1UdIwQYMBaAFMnmdJKOEepXrHI/ivM6mVqJgAX8MA8GA1Ud\n"
-// 	"EwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgKEMA0GCSqGSIb3DQEBCwUAA4IBAQBP\n"
-// 	"AgAagM33DqsDi+UArUxEoqmov1rH0PHXnd/a6Ct/IvNzr0qUH8hW4Lv0tWHfOJY8\n"
-// 	"pCf7bkejxXlhP/QHb6M+sobN9tN/WupEaeqNg4pCWi+6Caj2uFW9vkQQf2j50lMg\n"
-// 	"R0oxnd6SMEQArzy3f3yYRp8rliPERY6F2Rtb9HJNh53K51FE60xONPLZ/1dtSgDB\n"
-// 	"KcJseZfhg6oAUSLjFCYJEn5xa7CsIuQ8Jx2xMo4IkU44BJ8TJS4zw/hP1/vVjjvS\n"
-// 	"uU2Z0ZOUCQ78/3eMnsFfLMtDUYqXPyhNogm51GeHOR6dk+ICQ+c5gCDkJUnOTqzg\n"
-// 	"G2JUmXAXxJoUZDfalijl\n"
-// 	"-----END CERTIFICATE-----";
-
-static const uint8_t ssl_cert[] = R"(-----BEGIN CERTIFICATE-----
-MIIDOzCCAiOgAwIBAgIUMhNN1huIdOkcRnzeG6FuLyTHJfYwDQYJKoZIhvcNAQEL
-BQAwJTEjMCEGA1UEAwwaRVNQMzIgSFRUUFMgc2VydmVyIGV4YW1wbGUwHhcNMjYw
-MjEwMjMwNTEzWhcNMzYwMjA4MjMwNTEzWjAlMSMwIQYDVQQDDBpFU1AzMiBIVFRQ
-UyBzZXJ2ZXIgZXhhbXBsZTCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEB
-AMJt8pDNShdmRJ2zkcIzGiQ5vYjZ1sHp9HRHpkWoJkpA7jAwLRjCja+Xi1eVzy01
-U7OW9lKw2KQGovYzTdDKKPObrEe+M9o+sDrYmq0cMFeeyTLUUWcu3ky7co2Z3U+7
-ineL9yKHmhdI5Z/KlJaNBjQYjAi9fKiDHC2qbze5oMpw1WI8/H7oj/PkkJHmMRqQ
-kazcZG1+TJ81DPs6db/mnZOrIfESmrfkGccXo8KVyydUDm8R4YzzYi4X1BDpY7PK
-TcLgqGDybgOGzaPMii1d0V3dHAK65KZz5MIKDTxXJCcMGQUzS56IAE1vlYA1SEbU
-VffLSwmeXLTBiZSXztVr9xMCAwEAAaNjMGEwHQYDVR0OBBYEFD6OYHr4nF8GFbau
-R2GcBwvKdfXwMB8GA1UdIwQYMBaAFD6OYHr4nF8GFbauR2GcBwvKdfXwMA8GA1Ud
-EwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgKEMA0GCSqGSIb3DQEBCwUAA4IBAQC9
-uvLVcA/b6/+p1zHMF8pL0ppt0JJBOtVXd38KoFVjp7PG9Sre4dkPs9/qypzMAnXi
-wa1RJvIIUNTcevYhIQ3MG40vHGHsvNbco5DZI5D3C4Ycd8r2uBgtNZSba4/HOF2H
-W9p6ogxQjyfi/noIOTT/YOakgajFmYJGCJqs6WMoa+UAT8/EN51DM1FJ9wybkmAS
-qL9QfTHebOGpeJweO9T3BumJTkFo5yJbUY316qbMzcNnk1Trm7ZK0xQXitwN3p8Y
-IFLwJDYuGWVlAX2xs6KdsIVo8f67p4pSbvemY8zE7axS+D3f4BSJNLLkW4xvCBg4
-5we01pzSe9MHsLlu63xl
------END CERTIFICATE-----)";
-
+/**
+ * HTTPS server. It needs a certificate, `listen()` fails without a valid one.
+ * @see Certificate
+ */
 class SecureServer : public Server {
 
-  public:
-	SecureServer(RequestHandler handler) :
-		Server(handler){}
+  protected:
+	Certificate _certificate;
 
+  public:
+
+	/**
+	 * @param options Server configuration, including the certificate.
+	 * @param handler Function called for each request.
+	 */
+	SecureServer(const SecureServerOptions &options, RequestHandler handler) :
+	  Server(options, handler),
+	  _certificate(options.certificate) {}
 
 	bool listen(uint16_t port = 443) override {
-		
+
+		// ESP-IDF only parses the certificate during a handshake, a bad one would make every connection fail
+		if(!_certificate.isValid()) {
+			express_log_e("Cannot start the HTTPS server without a valid certificate");
+			return false;
+		}
+
 		// Generate default configuration
 		httpd_ssl_config_t conf = HTTPD_SSL_CONFIG_DEFAULT();
 
 		conf.port_secure = port;
-		conf.httpd.stack_size = 20480;
-		conf.httpd.max_open_sockets = 8;
+		conf.httpd.stack_size = _options.stackSize;
+		conf.httpd.max_open_sockets = _options.maxOpenSockets;
 		conf.httpd.lru_purge_enable = true;
 		conf.httpd.uri_match_fn = httpd_uri_match_wildcard;
 
-		// Setup certificates
-		conf.servercert = ssl_cert;
-		conf.servercert_len = sizeof(ssl_cert);
+		// Setup certificates (ESP-IDF makes its own copy)
+		conf.servercert = _certificate.cert().data();
+		conf.servercert_len = _certificate.cert().size();
 
-		conf.prvtkey_pem = ssl_key;
-		conf.prvtkey_len = sizeof(ssl_key);
+		conf.prvtkey_pem = _certificate.key().data();
+		conf.prvtkey_len = _certificate.key().size();
 
 		// Start the httpd server
 		express_log_d("Starting server on port %d (httpd_ssl_start)", port);
-		if(httpd_ssl_start(&_server, &conf) != ESP_OK) {
-			express_log_e("httpd_ssl_start failed");
+		esp_err_t status = httpd_ssl_start(&_server, &conf);
+		if(status != ESP_OK) {
+			express_log_e("httpd_ssl_start failed, error: %s", esp_err_to_name(status));
 			return false;
 		}
 
-		// Register catch-all handler
-		if(!this->_idf_register_handler()) {
-			this->close();
-			return false;
-		}
-
-		this->_idf_register_event_handler();
-
-		this->_triggerEvent(Events::Listening);
-		
-		return true;
+		return this->_onStarted(port);
 	}
 
 	void close() override {
@@ -401,43 +377,6 @@ class SecureServer : public Server {
 			express_log_d("Stopping server (httpd_ssl_stop)");
 			httpd_ssl_stop(_server);
 			_server = NULL;
-		}
-	}
-
-  protected:
-
-	bool _idf_register_event_handler() {
-		esp_event_loop_create_default();
-		return esp_event_handler_register(
-			ESP_HTTPS_SERVER_EVENT,
-			ESP_EVENT_ANY_ID,
-			this->_idf_handle_event,
-			this
-		) == ESP_OK;
-	}
-
-	static void _idf_handle_event(void* arg, esp_event_base_t event_base, int32_t event_id, void* event_data) {
-		Server* server = static_cast<Server*>(arg);
-		if(event_base != ESP_HTTPS_SERVER_EVENT || !server) {
-			return;
-		}
-		switch(event_id) {
-			case HTTPS_SERVER_EVENT_ERROR:
-				// Relay HTTPS events to HTTP handler
-				Server::_idf_handle_event(arg, ESP_HTTP_SERVER_EVENT, HTTP_SERVER_EVENT_ERROR, event_data);
-				break;
-
-			case HTTPS_SERVER_EVENT_STOP:
-				Server::_idf_handle_event(arg, ESP_HTTP_SERVER_EVENT, HTTP_SERVER_EVENT_STOP, event_data);
-				break;
-
-			case HTTPS_SERVER_EVENT_ON_CONNECTED:
-				Server::_idf_handle_event(arg, ESP_HTTP_SERVER_EVENT, HTTP_SERVER_EVENT_ON_CONNECTED, event_data);
-				break;
-
-			case HTTPS_SERVER_EVENT_DISCONNECTED:
-				Server::_idf_handle_event(arg, ESP_HTTP_SERVER_EVENT, HTTP_SERVER_EVENT_DISCONNECTED, event_data);
-				break;
 		}
 	}
 };
